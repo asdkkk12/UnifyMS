@@ -64,7 +64,7 @@ public final class RepeatOnlineComparison {
         if(!SearchRunner.METRICS.equals(cal.getString("metricVersion")) || !SearchRunner.VERSION.equals(cal.getString("algorithmVersion")))
             throw new IllegalArgumentException("Source algorithm/metric version mismatch");
         Quality.Normalization norm=cal.getObject("normalization",Quality.Normalization.class);OnlineControlSession.validateNormalization(norm);
-        RunConfig initial=cfg.candidate(selection.getString("choice"));
+        RunConfig initial=cal.getJSONObject("candidates").getJSONObject(selection.getString("choice")).getObject("config",RunConfig.class);
         if(!OnlineControlSession.hash(initial).equals(OnlineControlSession.hash(selection.getObject("config",RunConfig.class))))throw new IllegalArgumentException("Selected parameters differ from source configuration");
         LinkedHashSet<Long> seedSet=new LinkedHashSet<>();
         for(String value:args[3].split(",")){long seed=Long.parseLong(value);if(!seedSet.add(seed) || cfg.calibrationSeeds.contains(seed))throw new IllegalArgumentException("Duplicate or calibration seed");}
@@ -92,7 +92,7 @@ public final class RepeatOnlineComparison {
             MermSnapshot.main(new String[]{system.input,out.resolve("model-snapshot.json").toString()});
             for(long seed:seedSet)for(String arm:arms) {
                 String mode=abc?("C".equals(arm)?"jev":"off"):arm;
-                RunConfig startConfig=abc && "A".equals(arm)?cfg.candidate("C0"):initial;
+                RunConfig startConfig=abc && "A".equals(arm)?cal.getJSONObject("candidates").getJSONObject("C0").getObject("config",RunConfig.class):initial;
                 RunConfig run=JSON.parseObject(JSON.toJSONString(startConfig),RunConfig.class);run.seed=seed;run.evaluationBudget=cal.getLongValue("evaluationBudget");run.validate();
                 OnlineControlOptions control=JSON.parseObject(JSON.toJSONString(effectiveControl),OnlineControlOptions.class);control.mode=mode;control.monitor=true;control.replayFile=null;control.validate();
                 JSONObject job=new JSONObject();job.put("input",system.input);job.put("inputHash",inputHash);job.put("config",run);job.put("onlineControl",control);job.put("normalization",cal.get("normalization"));job.put("jev",cfg.jev);

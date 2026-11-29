@@ -7,6 +7,7 @@ public class RunResult {
     public String inputHash;
     public String taskKey;
     public RunConfig config;
+    public GA.PopulationSizing.Result populationSizing;
     public Map<String,Object> guidance;
     public double guidanceMillis;
     public long guidanceEvaluations;

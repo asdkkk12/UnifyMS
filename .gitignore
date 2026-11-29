@@ -1,0 +1,29 @@
+# Markdown documents
+*.[mM][dD]
+
+# Generated files and local tooling
+/output/
+/target/
+/generatedSolution/
+**/.DS_Store
+/.idea/
+**/__pycache__/
+*.pyc
+*.class
+
+# Local Eclipse libraries and standalone comparison projects
+/lib/
+/cn/
+/Light-Reading/
+/PiggyMetrics/
+/Spring-cloud-shop/
+/java-online-taxi/
+
+# Legacy examples containing local credentials
+/src/main/java/GPTenhancing/
+
+# Local credentials
+.env
+.env.*
+*.pem
+*.key

@@ -1,6 +1,7 @@
 package tuning;
 import java.util.*;
 public class ExperimentConfig {
+    public String populationSizing="input-aware";
     public String profile="formal";
     public String outputDirectory="output/jev-tuning";
     public String metricVersion=SearchRunner.METRICS;
@@ -27,6 +28,8 @@ public class ExperimentConfig {
         new RunConfig("C0",200,100,.7,.5),new RunConfig("C1",150,150,.7,.5),new RunConfig("C2",100,200,.7,.5),
         new RunConfig("C3",200,100,.5,.25),new RunConfig("C4",200,100,.9,.75),new RunConfig("C5",100,200,.9,.25)));}
     public void validate() {
+        if(!Arrays.asList("input-aware","legacy-fixed").contains(populationSizing))throw new IllegalArgumentException("Unknown population sizing policy");
+        for(RunConfig c:candidates)c.populationSizing=populationSizing;
         if(onlineControl==null)throw new IllegalArgumentException("Missing onlineControl options");
         onlineControl.validate();guidance.validate();
         if(onlineControl.intervalGenerations!=10)throw new IllegalArgumentException("New experiments require a shared 10-generation window");
@@ -42,11 +45,15 @@ public class ExperimentConfig {
         if(candidates.size()!=6 || !ids.equals(new HashSet<>(Arrays.asList("C0","C1","C2","C3","C4","C5"))))throw new IllegalArgumentException("Expected C0-C5");
         if(evaluationBudget<0 || workerTimeoutSeconds<1 || jev.timeoutMillis<1 || jev.guidanceMaxRequestBytes<1024)throw new IllegalArgumentException("Invalid budget/timeout/request size");
         if("formal".equals(profile)) {
-            List<RunConfig> d=defaults();for(int i=0;i<d.size();i++)if(!sameParameters(candidate(d.get(i).id),d.get(i)))
+            List<RunConfig> d=defaults();for(int i=0;i<d.size();i++)if(!formalParameters(candidate(d.get(i).id),d.get(i)))
                 throw new IllegalArgumentException("Formal C0-C5 table is frozen; use profile=smoke for small experiments");
         } else if(!"smoke".equals(profile))throw new IllegalArgumentException("Profile must be formal or smoke");
     }
     public RunConfig candidate(String id){for(RunConfig c:candidates)if(c.id.equals(id))return c;throw new IllegalArgumentException("Unknown config "+id);}
+    private boolean formalParameters(RunConfig actual,RunConfig expected) {
+        return ("input-aware".equals(populationSizing) || actual.populationSize==expected.populationSize) &&
+            actual.generations==expected.generations && actual.crossoverProbability==expected.crossoverProbability && actual.crossP==expected.crossP;
+    }
     public static boolean sameParameters(RunConfig a,RunConfig b){return a.populationSize==b.populationSize && a.generations==b.generations && a.crossoverProbability==b.crossoverProbability && a.crossP==b.crossP;}
     private void checkSeeds(List<Long> seeds){if(seeds==null || seeds.isEmpty() || seeds.contains(null) || new HashSet<>(seeds).size()!=seeds.size())throw new IllegalArgumentException("Seed list must be nonempty and unique");}
 }

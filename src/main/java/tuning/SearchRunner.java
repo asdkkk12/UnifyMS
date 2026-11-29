@@ -9,7 +9,8 @@ import java.util.*;
 
 /** Legacy search operators with paper metrics, controlled randomness, budget and final elitism. */
 public final class SearchRunner {
-    public static final String VERSION="seeded-legacy-nsga2-v1";
+    public static final String LEGACY_VERSION="seeded-legacy-nsga2-v1";
+    public static final String VERSION=LEGACY_VERSION+"-"+PopulationSizing.VERSION;
     public static final String METRICS=Evaluation.PaperMetrics.VERSION;
     private long evaluations;
     private Population prepare(NSGA2 ga, Population population) {
@@ -33,7 +34,7 @@ public final class SearchRunner {
     }
     public RunResult run(RunConfig cfg,OnlineControlSession online)throws Exception {return run(cfg,online,null);}
     public RunResult run(RunConfig cfg,OnlineControlSession online,GuidanceSession guidance)throws Exception {
-        cfg.validate(); evaluations=0; SearchRandom.seed(cfg.seed);
+        cfg.resolvePopulationSize(); evaluations=0; SearchRandom.seed(cfg.seed);
         if(DiagramParser.numofUC<1) throw new IllegalArgumentException("Input contains no use cases");
         if(DiagramParser.numofUC>=1000) throw new IllegalArgumentException("Legacy initializer supports fewer than 1000 use cases");
         long start=System.nanoTime();
@@ -72,6 +73,8 @@ public final class SearchRunner {
         Population elite=ga.getChildFromCombinedPopulation(prepare(ga,Service.combinePopulation(parent,child)));
         if(guidance!=null)guidance.recordRetention(completed,elite);
         RunResult result=new RunResult(); result.config=cfg; result.evaluations=evaluations;
+        result.populationSizing=cfg.populationSizingEvidence;
+        result.algorithmVersion="legacy-fixed".equals(cfg.populationSizing)?LEGACY_VERSION:VERSION;
         result.completedGenerations=completed;
         result.unusedBudget=cfg.evaluationBudget==0?0:cfg.evaluationBudget-evaluations;
         result.searchMillis=(System.nanoTime()-start)/1e6;
@@ -95,6 +98,8 @@ public final class SearchRunner {
             if(!"off".equals(result.onlineControl.get("mode")))result.algorithmVersion=OnlineControlSession.ALGORITHM;
         }
         if(guidance!=null){result.guidance=guidance.finish();result.algorithmVersion=GuidanceSession.VERSION;}
+        if("input-aware".equals(cfg.populationSizing) && !result.algorithmVersion.endsWith(PopulationSizing.VERSION))
+            result.algorithmVersion+="-"+PopulationSizing.VERSION;
         result.evaluationExportMillis=(System.nanoTime()-exportStart)/1e6;
         return result;
     }

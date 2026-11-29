@@ -85,6 +85,7 @@ public final class TuningCli {
         return trial(system,inputHash,dir,c,online,calibration,null);
     }
     private RunResult trial(ExperimentConfig.SystemInput system,String inputHash,Path dir,RunConfig c,OnlineControlOptions online,JSONObject calibration,GuidanceOptions guide)throws Exception {
+        ModelLoader.load(Paths.get(system.input));c.resolvePopulationSize();
         boolean monitored=online!=null && online.enabled(),guided=guide!=null&&guide.enabled();
         JSONObject identity=JSON.parseObject(JSON.toJSONString(c));identity.remove("id");
         identity.put("inputHash",inputHash);identity.put("implementationHash",codeHash);identity.put("metrics",SearchRunner.METRICS);identity.put("algorithm",SearchRunner.VERSION);
@@ -136,7 +137,7 @@ public final class TuningCli {
         // Every candidate completes its own nominal generation count; no C0-derived cap.
         for(Long seed:cfg.calibrationSeeds) {
             RunResult r=trial(system,hash,dir,copy(cfg.candidate("C0"),seed,budget));runs.add(r);
-            
+
         }
         List<RunConfig> candidates=new ArrayList<>(cfg.candidates);candidates.sort(Comparator.comparing(c->c.id));
         for(RunConfig candidate:candidates)if(!candidate.id.equals("C0"))for(Long seed:cfg.calibrationSeeds)
@@ -144,11 +145,14 @@ public final class TuningCli {
         Quality.Normalization norm=Quality.fit(runs);JSONObject summary=new JSONObject();summary.put("binding",binding);summary.put("inputHash",hash);
         summary.put("profile",cfg.profile);summary.put("metricVersion",SearchRunner.METRICS);summary.put("algorithmVersion",SearchRunner.VERSION);
         summary.put("stoppingMode","nominal-generations");summary.put("configurationVersion",cfg.configurationVersion);summary.put("evaluationBudget",budget);summary.put("normalization",norm);summary.put("structure",runs.get(0).structure);
+        summary.put("populationSizingPolicy",cfg.populationSizing);summary.put("populationSizing",runs.get(0).populationSizing);
         summary.put("objectiveOrder",Arrays.asList("-IFN","CHD","CMQ","Instability","UCM"));summary.put("allObjectivesMaximized",true);
         summary.put("calibrationSeeds",cfg.calibrationSeeds);summary.put("validationSeeds",cfg.validationSeeds);
         JSONObject grouped=new JSONObject();summary.put("candidates",grouped);List<JSONObject> csv=new ArrayList<>();
         for(RunConfig candidate:candidates) {
-            JSONObject entry=new JSONObject();entry.put("config",candidate);JSONArray trials=new JSONArray();double sum=0;
+            JSONObject entry=new JSONObject();
+            for(RunResult r:runs)if(candidate.id.equals(r.config.id)){entry.put("config",r.config);break;}
+            JSONArray trials=new JSONArray();double sum=0;
             for(RunResult r:runs)if(candidate.id.equals(r.config.id)) {
                 JSONObject row=JSON.parseObject(JSON.toJSONString(Quality.evaluate(r,norm)));
                 row.put("seed",r.config.seed);row.put("config",candidate.id);row.put("taskKey",r.taskKey);row.put("evaluations",r.evaluations);
@@ -176,7 +180,7 @@ public final class TuningCli {
         ConfigurationSelector adapter=selector.equals("numeric")?new Selectors.NumericSelector():selector.equals("mock")?new Selectors.MockJevSelector():new Selectors.JevSelector(cfg.jev,System.getenv("TYPESAFE_API_KEY"));
         JSONObject result=adapter.select(evidence,file);cfg.candidate(result.getString("choice"));
         result.put("evidenceHash",evidenceHash);result.put("binding",binding);result.put("inputHash",evidence.getString("inputHash"));
-        result.put("config",cfg.candidate(result.getString("choice")));result.put("evaluationBudget",evidence.getLongValue("evaluationBudget"));
+        result.put("config",evidence.getJSONObject("candidates").getJSONObject(result.getString("choice")).get("config"));result.put("evaluationBudget",evidence.getLongValue("evaluationBudget"));
         FilesIO.write(file,result);return result;
     }
     private JSONObject selected(Path dir,String selector)throws Exception {

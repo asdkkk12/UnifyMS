@@ -14,6 +14,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TuningTest {
+    // Existing operator/budget/replay fixtures explicitly retain the historical N.
+    private static RunConfig fixed(String id,int n,int g,double pc,double move) {
+        RunConfig c=new RunConfig(id,n,g,pc,move);c.populationSizing="legacy-fixed";return c;
+    }
     @TempDir Path temp;
     @BeforeEach void fixture() {
         DiagramParser.numofUC=2;DiagramParser.numofEntity=2;
@@ -42,16 +46,16 @@ class TuningTest {
         assertArrayEquals(new double[]{0,0,.3333,0,.2},merged.getObjectiveValues().stream().mapToDouble(x->x).toArray(),1e-12);
     }
     @Test void seededSearchAndBudget() {
-        RunConfig config=new RunConfig("C0",6,3,.7,.5);config.seed=11;
+        RunConfig config=fixed("C0",6,3,.7,.5);config.seed=11;
         RunResult a=new SearchRunner().run(config),b=new SearchRunner().run(config);
         assertEquals(60,a.evaluations);assertEquals(3,a.completedGenerations);
         assertEquals(JSON.toJSONString(a.front),JSON.toJSONString(b.front));
         assertEquals(JSON.toJSONString(a.population),JSON.toJSONString(b.population));
-        RunConfig capped=new RunConfig("C1",12,6,.7,.5);capped.evaluationBudget=60;
+        RunConfig capped=fixed("C1",12,6,.7,.5);capped.evaluationBudget=60;
         RunResult c=new SearchRunner().run(capped);assertEquals(48,c.evaluations);assertEquals(12,c.unusedBudget);assertEquals(12,c.population.size());
         assertTrue(c.front.size()>0);for(RunResult.SolutionRecord p:c.front)assertTrue(SearchRunner.valid(p.chromosome));
     }
-    @Test void budgetRejectsPartialInitialization(){RunConfig c=new RunConfig("C0",12,6,.7,.5);c.evaluationBudget=47;assertThrows(IllegalArgumentException.class,c::validate);}
+    @Test void budgetRejectsPartialInitialization(){RunConfig c=fixed("C0",12,6,.7,.5);c.evaluationBudget=47;assertThrows(IllegalArgumentException.class,c::validate);}
     @Test void labelsAndValidity() {
         assertArrayEquals(new int[]{0,1,0,1},SearchRunner.canonical(new int[]{7,4,7,4}));
         assertFalse(SearchRunner.valid(new int[]{0,0,0,1}));assertFalse(SearchRunner.valid(new int[]{0,1,-1,0}));assertFalse(SearchRunner.valid(new int[]{0}));
@@ -86,7 +90,7 @@ class TuningTest {
         ModelLoader.load(temp);
         assertEquals(1,DiagramParser.numofUC);assertEquals(1,DiagramParser.numofEntity);
         assertEquals("browse",DiagramParser.instancegetPostoUC.get(0));
-        RunConfig config=new RunConfig("C0",4,2,.7,.5);
+        RunConfig config=fixed("C0",4,2,.7,.5);
         RunResult result=new SearchRunner().run(config);assertFalse(result.front.isEmpty());
     }
     @Test void seedConfigRejectsOverlapAndDuplicates() {
@@ -99,7 +103,7 @@ class TuningTest {
         Quality.Normalization n=new Quality.Normalization();n.min=new double[]{0,-1,-1,-1,-1};n.max=new double[]{10,0,1,0,1};
         e.put("normalization",JSON.parseObject(JSON.toJSONString(n)));e.put("calibrationSeeds",Arrays.asList(11L));
         for(int i=0;i<6;i++){
-            JSONObject c=new JSONObject();c.put("config",new RunConfig("C"+i,6,3,.7,.5));c.put("meanHv",i==2 || i==3?1:.5);
+            JSONObject c=new JSONObject();c.put("config",fixed("C"+i,6,3,.7,.5));c.put("meanHv",i==2 || i==3?1:.5);
             JSONObject trial=new JSONObject(),rep=new JSONObject();rep.put("metrics",new double[]{2+i,.8-i*.05,.1,.6,.4});rep.put("serviceCount",3);
             trial.put("seed",11L);trial.put("hv",c.get("meanHv"));trial.put("representative",rep);JSONArray trials=new JSONArray();trials.add(trial);c.put("trials",trials);
             candidates.put("C"+i,c);

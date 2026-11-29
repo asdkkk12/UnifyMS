@@ -22,6 +22,8 @@ public final class LegacyAblationCli {
         }
         input=Paths.get(protocol.getString("input"));require(LegacyAblationProtocol.inputHash().equals(FilesIO.inputHash(input)),"Frozen case input identity mismatch");
         config=FilesIO.read(Paths.get(protocol.getString("config")),ExperimentConfig.class);
+        config.populationSizing="legacy-fixed";
+        for(RunConfig c:config.candidates)c.populationSizing="legacy-fixed";
         calibration=FilesIO.object(Paths.get(protocol.getString("calibration")));selection=FilesIO.object(Paths.get(protocol.getString("selection")));
         require(LegacyAblationProtocol.metricVersion().equals(config.metricVersion)&&LegacyAblationProtocol.metricVersion().equals(calibration.getString("metricVersion")),"Not the historical metric protocol");
         require(LegacyAblationProtocol.inputHash().equals(calibration.getString("inputHash"))&&LegacyAblationProtocol.inputHash().equals(selection.getString("inputHash")),"Historical input mismatch");
@@ -57,7 +59,7 @@ public final class LegacyAblationCli {
             double hv=Quality.hv(old.front,norm);require(Math.abs(hv-t.getDoubleValue("hv"))<1e-12,"Historical HV mismatch "+id);
             sameMetrics(t.getObject("representative",SolutionRecord.class),Quality.representative(old.front,norm),id+" representative");
             // Search is deterministic and calibration has no model calls; rerun to validate actual operators.
-            ModelLoader.load(input);RunResult fresh=new SearchRunner().run(old.config);
+            ModelLoader.load(input);old.config.populationSizing="legacy-fixed";RunResult fresh=new SearchRunner().run(old.config);
             boolean matches=fresh.evaluations==old.evaluations&&fresh.completedGenerations==old.completedGenerations&&populationSignature(fresh).equals(populationSignature(old));
             if(matches){Map<String,SolutionRecord> records=new HashMap<>();for(SolutionRecord s:fresh.population)records.put(Arrays.toString(s.chromosome),s);for(SolutionRecord s:old.population)sameMetrics(s,records.get(Arrays.toString(s.chromosome)),id+" replay metrics");}
             if(!matches){FilesIO.write(out.resolveSibling(id+"-replay.json"),fresh);JSONObject difference=new JSONObject();difference.put("status","failed");difference.put("configuration",id);difference.put("historicalHv",hv);difference.put("replayedHv",Quality.hv(fresh.front,norm));difference.put("historicalUnique",populationSignature(old).size());difference.put("replayedUnique",populationSignature(fresh).size());difference.put("historicalEvaluations",old.evaluations);difference.put("replayedEvaluations",fresh.evaluations);difference.put("historicalGenerations",old.completedGenerations);difference.put("replayedGenerations",fresh.completedGenerations);FilesIO.write(out.resolveSibling("compatibility-failure.json"),difference);}

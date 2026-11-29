@@ -63,6 +63,7 @@ public final class SelectionEvidence {
         JSONObject state=new JSONObject();state.put("selectionPolicyVersion",VERSION);
         // Explicit allow-list excludes all validation/test results and seeds.
         for(String key:Arrays.asList("profile","metricVersion","algorithmVersion","evaluationBudget","stoppingMode","configurationVersion","structure","calibrationSeeds","inputHash"))state.put(key,full.get(key));
+        for(String key:Arrays.asList("populationSizingPolicy","populationSizing"))if(full.containsKey(key))state.put(key,full.get(key));
         state.put("normalization",n);state.put("normalizationFormula","normalizedLoss = (loss - min)/(max-min); loss = IFN for IFN, -rawValue otherwise; zero-span scale = 1; no clipping");
         state.put("precision","Search vectors are rounded to four decimal places by legacy Chromosome.addObjectiveValue. No further rounding before comparisons or normalization.");
         state.put("representativePolicy","Existing minimum normalized Euclidean distance to the frozen calibration ideal; unchanged. These metrics describe the representative, not the whole set.");
@@ -77,6 +78,7 @@ public final class SelectionEvidence {
             JSONObject source=original.getJSONObject(id),target=new JSONObject();JSONObject config=new JSONObject(),originalConfig=source.getJSONObject("config");
             if(originalConfig==null)throw new IllegalArgumentException("Missing candidate config");
             for(String key:Arrays.asList("id","populationSize","generations","crossoverProbability","crossP","evaluationBudget"))config.put(key,originalConfig.get(key));
+            if(originalConfig.containsKey("populationSizing"))config.put("populationSizing",originalConfig.get("populationSizing"));
             target.put("config",config);candidates.put(id,target);
             JSONArray input=source.getJSONArray("trials");if(input==null || input.isEmpty())throw new IllegalArgumentException("No calibration trials: "+id);
             TreeMap<Long,JSONObject> sorted=new TreeMap<>();

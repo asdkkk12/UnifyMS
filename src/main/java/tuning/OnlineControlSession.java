@@ -60,6 +60,7 @@ public final class OnlineControlSession {
         return new OnlineControlSession(o,n,config,Paths.get(audit),context,client);
     }
     public OnlineControlSession(OnlineControlOptions o,Quality.Normalization n,RunConfig cfg,Path audit,JSONObject context,DecisionClient client)throws Exception {
+        cfg.resolvePopulationSize();
         o.validate();validateNormalization(n);cfg.validate();
         if(cfg.crossoverProbability<o.minProbability || cfg.crossoverProbability>o.maxProbability)throw new IllegalArgumentException("Initial p_var outside online bounds");
         this.options=JSON.parseObject(JSON.toJSONString(o),OnlineControlOptions.class);

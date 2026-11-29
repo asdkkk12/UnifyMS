@@ -14,6 +14,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GuidanceTest {
+    // Existing operator/budget/replay fixtures explicitly retain the historical N.
+    private static RunConfig fixed(String id,int n,int g,double pc,double move) {
+        RunConfig c=new RunConfig(id,n,g,pc,move);c.populationSizing="legacy-fixed";return c;
+    }
     @TempDir Path temp;
     @BeforeEach void load()throws Exception{ModelLoader.load(Paths.get("cocome.remodel"));}
     Quality.Normalization norm(){Quality.Normalization n=new Quality.Normalization();n.min=new double[]{0,-1,-1,-1,-1};n.max=new double[]{20,0,1,0,1};return n;}
@@ -58,7 +62,7 @@ class GuidanceTest {
         assertEquals("failed",GuidanceClients.exchange("https://example.invalid",null,1,new JSONObject()).getString("status"));
     }
     @Test void tenGenerationWindowsNoTerminalCallsAndOffIsIdentical()throws Exception{
-        RunConfig c=new RunConfig("C0",12,21,.7,.5);c.seed=101;RunResult baseline=new SearchRunner().run(c);
+        RunConfig c=fixed("C0",12,21,.7,.5);c.seed=101;RunResult baseline=new SearchRunner().run(c);
         OnlineControlOptions online=new OnlineControlOptions();online.monitor=true;AtomicInteger requests=new AtomicInteger();
         OnlineControlSession session=new OnlineControlSession(online,norm(),c,temp.resolve("control"),new JSONObject(),e->{requests.incrementAndGet();return new JSONObject();});
         RunResult monitored=new SearchRunner().run(c,session);assertEquals(JSON.toJSONString(baseline.population),JSON.toJSONString(monitored.population));assertEquals(2,((Number)monitored.onlineControl.get("decisionCount")).intValue());assertEquals(0,requests.get());
@@ -77,7 +81,7 @@ class GuidanceTest {
         GuidanceSession.Chooser chooser=e->{JSONObject a=new JSONObject();a.put("status","success");a.put("choice",calls.incrementAndGet()==1?"candidate-2":"KEEP");return a;};
         JSONObject diag=new JSONObject();int metric=GuidanceEvidence.weakness(Arrays.asList(b),norm(),diag);
         GuidanceSession.Evaluator ev=genes->{RunResult.SolutionRecord r=evaluate(genes);r.objectives=b.objectives.clone();r.metrics=b.metrics.clone();r.objectives[metric]+=.01;r.metrics[metric]+=(metric==0?-.01:.01);return r;};
-        RunConfig cfg=new RunConfig("C0",12,21,.7,.5);
+        RunConfig cfg=fixed("C0",12,21,.7,.5);
         GuidanceSession actual=new GuidanceSession(o,norm(),cfg,temp.resolve("actual"),new JSONObject(),m,generator,chooser);
         List<int[]> selected=actual.afterSelection(10,parent,ev);assertEquals(1,selected.size());assertEquals(2,calls.get());assertEquals(2,actual.candidateEvaluations);actual.recordRetention(11,new Population(Arrays.asList(SearchRunner.chromosome(selected.get(0)))));actual.finish();
         JSONObject window=FilesIO.object(temp.resolve("actual/window-0010.json"));assertEquals("candidate-2",window.getJSONArray("selected").getJSONObject(0).getString("id"));assertEquals(1,window.getIntValue("retainedCount"));
@@ -95,7 +99,7 @@ class GuidanceTest {
     }
     @Test void nominalRunsActuallyComplete100150200With9_14_19Windows()throws Exception{
         for(int generations:new int[]{100,150,200}){
-            RunConfig cfg=new RunConfig("C0",6,generations,.7,.5);OnlineControlOptions o=new OnlineControlOptions();o.mode="jev";AtomicInteger count=new AtomicInteger();
+            RunConfig cfg=fixed("C0",6,generations,.7,.5);OnlineControlOptions o=new OnlineControlOptions();o.mode="jev";AtomicInteger count=new AtomicInteger();
             OnlineControlSession control=new OnlineControlSession(o,norm(),cfg,temp.resolve("nominal-"+generations),new JSONObject(),e->{assertTrue(e.getIntValue("currentGeneration")<generations);count.incrementAndGet();JSONObject r=new JSONObject();r.put("status","success");r.put("choice","KEEP");return r;});
             RunResult r=new SearchRunner().run(cfg,control);assertEquals(generations,r.completedGenerations);assertEquals((generations-1)/10,count.get());assertEquals((3L*generations+1)*6,r.evaluations);
         }
@@ -104,7 +108,7 @@ class GuidanceTest {
         int[] genes=baseGenes();RunResult.SolutionRecord b=evaluate(genes);Chromosome c=SearchRunner.chromosome(genes);Service.calculateObjectiveValues(c,SearchRunner.objectives());Population parent=new Population(Arrays.asList(c));GuidanceEvidence m=new GuidanceEvidence("fixture");GuidanceOptions o=new GuidanceOptions();o.mode="jev";o.maxTasks=1;o.lossTolerance=10;AtomicInteger choices=new AtomicInteger();
         GuidanceSession.Generator generator=task->{JSONObject a=new JSONObject();a.put("status","success");JSONArray proposals=new JSONArray();for(int j=0;j<2;j++){JSONObject p=m.mapping(b);p.remove("serviceCount");p.put("id","p"+j);p.getJSONObject("entities").put("entity:"+j,1-genes[DiagramParser.numofUC+j]);proposals.add(p);}a.put("candidates",proposals);return a;};
         int metric=GuidanceEvidence.weakness(Arrays.asList(b),norm(),new JSONObject());GuidanceSession.Evaluator evaluator=g->{RunResult.SolutionRecord r=evaluate(g);r.objectives=b.objectives.clone();r.metrics=b.metrics.clone();r.objectives[metric]+=.01;return r;};
-        GuidanceSession guide=new GuidanceSession(o,norm(),new RunConfig("C0",12,21,.7,.5),temp.resolve("partial"),new JSONObject(),m,generator,e->{JSONObject a=new JSONObject();if(choices.incrementAndGet()%2==1){a.put("status","success");a.put("choice","candidate-1");}else a.put("status","failed");return a;});
+        GuidanceSession guide=new GuidanceSession(o,norm(),fixed("C0",12,21,.7,.5),temp.resolve("partial"),new JSONObject(),m,generator,e->{JSONObject a=new JSONObject();if(choices.incrementAndGet()%2==1){a.put("status","success");a.put("choice","candidate-1");}else a.put("status","failed");return a;});
         assertEquals(1,guide.afterSelection(10,parent,evaluator).size());assertEquals(1,guide.afterSelection(20,parent,evaluator).size());guide.finish();
         JSONObject first=FilesIO.object(temp.resolve("partial/window-0010.json")),second=FilesIO.object(temp.resolve("partial/window-0020.json"));assertEquals(GuidanceSession.hash(first.get("fixedReference")),GuidanceSession.hash(second.get("fixedReference")));assertEquals("CHOICE_FAILED",first.getString("selectionStopped"));assertEquals(2,first.getJSONArray("selectionCalls").size());
     }

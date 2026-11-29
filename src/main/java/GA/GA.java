@@ -38,7 +38,9 @@ public class GA {
         int len = DiagramParser.numofEntity + DiagramParser.numofUC;
         configuration.setChromosomeLength(len);
         configuration.setGenerations(iteration);
-        configuration.setPopulationSize(2000);
+        PopulationSizing.Result sizing=PopulationSizing.calculate();
+        configuration.setPopulationSize(sizing.N);
+        System.out.println("Population sizing: "+com.alibaba.fastjson2.JSON.toJSONString(sizing));
         MyParticipantCreator creator= new MyParticipantCreator();
         Mycross mycross = new Mycross(creator);
         configuration.setMutation(new Mymutation());

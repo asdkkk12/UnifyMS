@@ -34,6 +34,7 @@ public final class Worker {
                 result.validUniqueCount=unique.size();result.front=Quality.front(new ArrayList<>(unique.values()));result.nonDominatedCount=SearchRunner.objectivePointCount(result.front);
             } else {
                 RunConfig config=job.getObject("config",RunConfig.class);
+                config.resolvePopulationSize();
                 OnlineControlSession online=OnlineControlSession.fromJob(job,config);
                 GuidanceSession guidance=GuidanceSession.fromJob(job,config);
                 result=new SearchRunner().run(config,online,guidance);

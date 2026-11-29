@@ -14,6 +14,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OnlineControlTest {
+    // Existing operator/budget/replay fixtures explicitly retain the historical N.
+    private static RunConfig fixed(String id,int n,int g,double pc,double move) {
+        RunConfig c=new RunConfig(id,n,g,pc,move);c.populationSizing="legacy-fixed";return c;
+    }
     @Test void v2PromptUsesMeaningfulGainThresholdWithoutForcingAnAction() {
         JSONObject evidence=new JSONObject();evidence.put("gainThreshold",.0002);evidence.put("noveltyThreshold",.2);evidence.put("actions",new JSONObject());
         JSONObject request=OnlineJevClient.request(evidence,"fixture-model");
@@ -29,7 +33,7 @@ class OnlineControlTest {
     OnlineControlOptions legacyOptions(){OnlineControlOptions o=new OnlineControlOptions();o.intervalGenerations=30;return o;}
     @TempDir Path temp;
     @BeforeEach void load()throws Exception {ModelLoader.load(Paths.get("cocome.remodel"));}
-    RunConfig config(int generations){RunConfig c=new RunConfig("C3",30,generations,.5,.25);c.seed=101;return c;}
+    RunConfig config(int generations){RunConfig c=fixed("C3",30,generations,.5,.25);c.seed=101;return c;}
     Quality.Normalization normalization(){Quality.Normalization n=new Quality.Normalization();n.min=new double[]{0,-2,-2,-2,-2};n.max=new double[]{30,2,2,2,2};return n;}
     OnlineControlSession session(OnlineControlOptions o,RunConfig c,String directory,OnlineControlSession.DecisionClient client)throws Exception {
         JSONObject context=new JSONObject();context.put("input","fixture");return new OnlineControlSession(o,normalization(),c,temp.resolve(directory),context,client);

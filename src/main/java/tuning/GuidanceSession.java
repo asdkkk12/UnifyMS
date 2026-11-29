@@ -42,6 +42,7 @@ public final class GuidanceSession {
             t->GuidanceClients.generate(o,t),e->GuidanceClients.choose(jev,e));
     }
     public GuidanceSession(GuidanceOptions o,Quality.Normalization n,RunConfig cfg,Path directory,JSONObject context,GuidanceEvidence model,Generator generator,Chooser chooser)throws Exception{
+        cfg.resolvePopulationSize();
         o.validate();OnlineControlSession.validateNormalization(n);if(cfg.evaluationBudget!=0)throw new IllegalArgumentException("Guidance requires nominal generations");
         options=JSON.parseObject(JSON.toJSONString(o),GuidanceOptions.class);normalization=JSON.parseObject(JSON.toJSONString(n),Quality.Normalization.class);
         this.populationSize=cfg.populationSize;this.directory=directory.toAbsolutePath();this.model=model;this.generator=generator;this.chooser=chooser;
