@@ -15,7 +15,7 @@ public class Ob4 extends AbstractObjectiveFunction {
         //return chromosome.getGeneticCode().stream().map(e -> (ValueAllele) e).collect(Collectors.toList()).get(0).getGene();
 
 
-        ArrayList<double[]> UCtoE = DiagramParser.instancegetUCtoE;
+        ArrayList<double[]> UCtoE = GA.ChromosomeLayout.current().accessMatrix();
         ArrayList<double[]> EtoE = DiagramParser.instancegetEtoE;
         ArrayList<ArrayList<Integer>>divi =new ArrayList<>();
         ArrayList<ArrayList<Integer>>Edivi =new ArrayList<>();

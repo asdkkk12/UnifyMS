@@ -5,7 +5,8 @@ import java.nio.file.*;
 import java.util.*;
 
 public final class ModelLoader {
-    public static List<String> load(Path input)throws Exception {
+    public static List<String> load(Path input)throws Exception {return load(input,ChromosomeLayout.USECASE);}
+    public static List<String> load(Path input,String chromosomeMode)throws Exception {
         List<String> warnings=new ArrayList<>();
         if(Files.isDirectory(input)) {
             List<String> classes=new ArrayList<>();for(Path p:FilesIO.javaFiles(input))classes.add(p.toString());
@@ -32,6 +33,7 @@ public final class ModelLoader {
             if(!DiagramParser.instancegetUCtoOp.containsKey(name))throw new IllegalArgumentException("Missing operation mapping: "+name);
         for(Map.Entry<String,HashSet<String>> e:DiagramParser.instancegetActortoUC.entrySet())
             for(String uc:e.getValue())if(!DiagramParser.instancegetUCPos.containsKey(uc))throw new IllegalArgumentException("Unknown use case: "+uc);
+        ChromosomeLayout.configure(chromosomeMode);
         MetricMetadata.load(input);
         if(Files.isDirectory(input))warnings.add("Paper CMQ now uses AST declared non-reference attribute names; Java include/extend correlation is zero because no such relations are declared in this input representation");
         return warnings;
@@ -42,6 +44,6 @@ public final class ModelLoader {
         List<String> uc=new ArrayList<>(),entities=new ArrayList<>();
         for(int i=0;i<DiagramParser.numofUC;i++)uc.add(DiagramParser.instancegetPostoUC.get(i));
         for(int i=0;i<DiagramParser.numofEntity;i++)entities.add(DiagramParser.instancegetPostoEntity.get(i));
-        out.put("useCaseNames",uc);out.put("entityNames",entities);return out;
+        out.putAll(ChromosomeLayout.current().metadata());out.put("useCaseNames",uc);out.put("entityNames",entities);return out;
     }
 }

@@ -2,6 +2,7 @@ package tuning;
 
 public class RunConfig {
     public String id;
+    public String chromosomeMode=GA.ChromosomeLayout.USECASE;
     public int populationSize;
     public String populationSizing="input-aware";
     public GA.PopulationSizing.Result populationSizingEvidence;
@@ -16,6 +17,7 @@ public class RunConfig {
         this.id=id; populationSize=n; generations=g; crossoverProbability=pc; crossP=move;
     }
     public void validate() {
+        GA.ChromosomeLayout.validate(chromosomeMode);
         if(!"input-aware".equals(populationSizing) && !"legacy-fixed".equals(populationSizing))
             throw new IllegalArgumentException("Unknown population sizing policy: "+populationSizing);
         boolean resolved="legacy-fixed".equals(populationSizing) || populationSizingEvidence!=null;

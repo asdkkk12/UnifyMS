@@ -159,7 +159,7 @@ def parse_req(path):
             n['attributes'] = [dict(name=a.get('name', ''), type=(list(a)[0].get('name', '?') if len(a) else a.get('type', '?')))
                                for a in children(e, 'attributes')]
         if tag == 'userinterface':
-            n['operations'] = [dict(name=o.get('name', ''), source=ids[o]) for o in children(e, 'operation')]
+            n['operations'] = [dict(name=o.get('name', ''), source=ids[o], attributes=dict(o.attrib)) for o in children(e, 'operation')]
         if tag == 'systeminterface':
             n['interfaceType'] = local(e.get('{' + XSI + '}type', 'UnknownInterface'))
             owners = resolve(e, 'entitycontext', {'entitycontext'})
@@ -285,6 +285,19 @@ def remodel_entities(text):
     return result
 
 
+def project_usecases(uc_names, usecase_operations, operation_names, genes):
+    index = {name: i for i, name in enumerate(operation_names)}
+    projected = []
+    for uc in uc_names:
+        ops = sorted(set(usecase_operations[uc]))
+        if not ops:
+            raise ValueError('Cannot project use case without operations: '+uc)
+        counts = Counter(genes[index[op]] for op in ops)
+        maximum = max(counts.values())
+        projected.append(next(genes[index[op]] for op in ops if counts[genes[index[op]]] == maximum))
+    return projected
+
+
 def export_req(run_path, source_path, snapshot_path, output_path):
     """Export a saved formal result using its bound parser snapshot and source metadata."""
     run = json.loads(Path(run_path).read_text(encoding='utf-8'))
@@ -297,20 +310,39 @@ def export_req(run_path, source_path, snapshot_path, output_path):
         raise ValueError('Cannot export an invalid representative')
     uc_names = [snap['useCaseNames'][str(i)] for i in range(len(snap['useCaseNames']))]
     en_names = [snap['entityNames'][str(i)] for i in range(len(snap['entityNames']))]
+    mode = run['run'].get('config',{}).get('chromosomeMode','usecase-class')
+    if mode not in {'usecase-class','operation-class'} or mode != snap.get('chromosomeMode','usecase-class'):
+        raise ValueError('Run/snapshot chromosome mode mismatch')
+    operation_mode = mode == 'operation-class'
+    functional_names = snap['functionalNames'] if operation_mode else uc_names
     genes = rep['chromosome']
+    if operation_mode:
+        if snap.get('layoutVersion') != 'functional-class-layout-v1' or snap.get('useCaseProjection') != 'majority-operations-stable-operation-tie-v1':
+            raise ValueError('Unsupported encoding layout or use-case projection')
+        structure = run['run'].get('structure',{})
+        for key in ('layoutVersion','useCaseProjection','geneOrder','functionalNames','entityOffset'):
+            if structure.get(key) != snap.get(key):
+                raise ValueError('Run/snapshot encoding layout mismatch: '+key)
     services = sorted(rep['services'], key=lambda s: s['id'])
-    if [s['id'] for s in services] != list(range(rep['serviceCount'])) or len(genes) != len(uc_names) + len(en_names):
+    if [s['id'] for s in services] != list(range(rep['serviceCount'])) or len(genes) != len(functional_names) + len(en_names):
         raise ValueError('Invalid service IDs or chromosome dimensions')
+    if any(type(g) is not int or g < 0 or g >= len(services) for g in genes):
+        raise ValueError('Invalid service gene')
+    if set(genes[:len(functional_names)]) != set(range(len(services))):
+        raise ValueError('A service has no functional gene')
+    projected = project_usecases(uc_names, snap['useCaseOperations'], functional_names, genes) if operation_mode else genes[:len(uc_names)]
     for s in services:
-        for key, names, offset in [('useCases', uc_names, 0), ('entities', en_names, len(uc_names))]:
+        if operation_mode and s['useCases'] != [uc for i, uc in enumerate(uc_names) if projected[i] == s['id']]:
+            raise ValueError('Projected use-case membership mismatch')
+        for key, names, offset in [('operations' if operation_mode else 'useCases', functional_names, 0), ('entities', en_names, len(functional_names))]:
             expected = [name for i, name in enumerate(names) if genes[offset+i] == s['id']]
             if expected != s[key]:
                 raise ValueError('Chromosome/service membership mismatch: ' + key)
     if set(genes) != set(range(len(services))):
         raise ValueError('Chromosome contains unknown services')
     # Validate interfaces with the same binary matrix rules as QualityCalculate.generateInterface.
-    ucount, ecount = len(uc_names), len(en_names)
-    ue, ee = snap['useCaseEntityMatrix'], snap['entityRelationMatrix']
+    ucount, ecount = len(functional_names), len(en_names)
+    ue, ee = snap['functionalEntityMatrix'] if operation_mode else snap['useCaseEntityMatrix'], snap['entityRelationMatrix']
     if len(ue) != ucount or len(ee) != ecount or any(len(row) != ecount for row in ue + ee):
         raise ValueError('Snapshot matrix dimensions do not match chromosome')
     required = [set() for _ in services]
@@ -342,6 +374,10 @@ def export_req(run_path, source_path, snapshot_path, output_path):
         inputHash=input_hash, runHash=digest(run_path), snapshotHash=digest(snapshot_path),
         taskKey=str(run['run']['taskKey']), configId=str(run['run']['config']['id']),
         seed=str(run['run']['config']['seed']), exportVersion='merm-export-v1'))
+    if operation_mode:
+        req.set('chromosomeMode',mode)
+        req.set('layoutVersion',snap['layoutVersion'])
+        req.set('useCaseProjection',snap['useCaseProjection'])
     if is_java:req.set('sourceKind','java-directory-legacy')
     um = ET.SubElement(req, 'UseCaseModel', name=Path(source_path).name)
     dm = ET.SubElement(req, 'DomainModel', name=Path(source_path).name)
@@ -353,6 +389,9 @@ def export_req(run_path, source_path, snapshot_path, output_path):
         contexts[sid] = d
         for i, name in enumerate(s['useCases']):
             ucelements[name] = ET.SubElement(u, 'uc', name=name)
+            if operation_mode:
+                op_services = {op: genes[functional_names.index(op)] for op in sorted(snap['useCaseOperations'][name])}
+                ucelements[name].set('operationServices',json.dumps(op_services,ensure_ascii=False,sort_keys=True))
             if is_java:ucelements[name].set('javaControllerSources',' '.join(snap['sourceAudit']['methodSources'].get(name,[])))
             ucpaths[name] = f'/0/@UseCaseModel/@usecasecontext.{sid}/@uc.{i}'
         for i, name in enumerate(s['entities']):
@@ -408,9 +447,11 @@ def export_req(run_path, source_path, snapshot_path, output_path):
     for s in services:
         context = contexts[s['id']]
         ui = ET.SubElement(context, 'userinterface', name='UserInterface')
-        ops = sorted({op for uc in s['useCases'] for op in snap['useCaseOperations'][uc]})
+        ops = s['operations'] if operation_mode else sorted({op for uc in s['useCases'] for op in snap['useCaseOperations'][uc]})
         for op in ops:
-            ET.SubElement(ui, 'operation', name=op + '()')
+            element = ET.SubElement(ui, 'operation', name=op + '()')
+            if operation_mode:
+                element.set('originalUseCases',json.dumps(sorted(uc for uc in uc_names if op in snap['useCaseOperations'][uc]),ensure_ascii=False))
         provided = ET.SubElement(context, 'userinterface', name='InterSystemInterface')
         for name in s['providedEntityInterfaces']:
             ET.SubElement(provided, 'operation', name='find' + name + 'byID()')

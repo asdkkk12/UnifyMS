@@ -1,6 +1,7 @@
 package Evaluation;
 
 import GA.DiagramParser;
+import GA.ChromosomeLayout;
 import java.util.*;
 
 /** IEEE manuscript, section V-A, equations (5)-(21). Raw values before library rounding. */
@@ -30,7 +31,7 @@ public final class PaperMetrics {
         return current().evaluate(useCases,entities).clone();
     }
     public static double[] useCaseMeans(ArrayList<ArrayList<Integer>> groups) {
-        Context c=current();int[] assignment=c.assign(groups,c.uCount,true);
+        Context c=current();int[] assignment=c.layout.projectUseCases(c.assign(groups,c.fCount,true));
         double[] result=c.means(c.ucSimilarity,assignment);return result;
     }
     public static double operationSimilarity(String a,String b){Context c=current();return c.operationSimilarity[c.operationId.get(a)][c.operationId.get(b)];}
@@ -44,6 +45,8 @@ public final class PaperMetrics {
             ucOps=DiagramParser.instancegetUCtoOp, opEntities=DiagramParser.instancegetOPstoEntity,
             actors=DiagramParser.instancegetActortoUC, entityNames=DiagramParser.instancegetPostoEntity,
             ucNames=DiagramParser.instancegetPostoUC;
+        final ChromosomeLayout layout=ChromosomeLayout.current();
+        final int fCount=layout.count();
         final int uCount=DiagramParser.numofUC,eCount=DiagramParser.numofEntity;
         final Map<String,Integer> operationId=new TreeMap<>();
         final int[][] operations;
@@ -51,18 +54,18 @@ public final class PaperMetrics {
         final Map<String,double[]> cache=new LinkedHashMap<String,double[]>(128,.75f,true){
             protected boolean removeEldestEntry(Map.Entry<String,double[]> row){return size()>8192;}
         };
-        boolean matches(){return metricVersion.equals(tuning.LegacyAblationProtocol.metricVersion()) && legacy==tuning.LegacyAblationProtocol.enabled() && uCount==DiagramParser.numofUC && eCount==DiagramParser.numofEntity &&
+        boolean matches(){return layout==ChromosomeLayout.current() && metricVersion.equals(tuning.LegacyAblationProtocol.metricVersion()) && legacy==tuning.LegacyAblationProtocol.enabled() && uCount==DiagramParser.numofUC && eCount==DiagramParser.numofEntity &&
             ucMatrix==DiagramParser.instancegetUCtoE && entityMatrix==DiagramParser.instancegetEtoE &&
             ucOps==DiagramParser.instancegetUCtoOp && opEntities==DiagramParser.instancegetOPstoEntity &&
             actors==DiagramParser.instancegetActortoUC && entityNames==DiagramParser.instancegetPostoEntity && ucNames==DiagramParser.instancegetPostoUC;}
         Context(Map<String,? extends Set<String>> attributes,Set<String> relations) {
             if(attributes==null || relations==null)throw new IllegalArgumentException("Metric metadata is missing");
             Set<String> names=new TreeSet<>();
-            for(int i=0;i<uCount;i++)names.addAll(DiagramParser.instancegetUCtoOp.getOrDefault(DiagramParser.instancegetPostoUC.get(i),new HashSet<>()));
+            for(int i=0;i<fCount;i++)names.addAll(layout.functionOperations(i));
             for(String name:names)operationId.put(name,operationId.size());
-            operations=new int[uCount][];
-            for(int i=0;i<uCount;i++) {
-                Set<String> ops=DiagramParser.instancegetUCtoOp.getOrDefault(DiagramParser.instancegetPostoUC.get(i),new HashSet<>());
+            operations=new int[fCount][];
+            for(int i=0;i<fCount;i++) {
+                Set<String> ops=layout.functionOperations(i);
                 operations[i]=ops.stream().mapToInt(operationId::get).sorted().toArray();
             }
             operationSimilarity=new double[names.size()][names.size()];
@@ -115,7 +118,7 @@ public final class PaperMetrics {
         }
         double[] evaluate(ArrayList<ArrayList<Integer>> uc,ArrayList<ArrayList<Integer>> en) {
             if(uc.size()!=en.size())throw new IllegalArgumentException("Use-case/entity service counts differ");
-            int[] ua=assign(uc,uCount,true),ea=assign(en,eCount,false);
+            int[] ua=assign(uc,fCount,true),ea=assign(en,eCount,false);
             String key=Arrays.toString(ua)+"|"+Arrays.toString(ea);double[] cached=cache.get(key);if(cached!=null)return cached;
             int[][][] interfaces=QualityCalculate.generateInterface(uc,en);
             double ports=0,instability=0,chd=0;
@@ -130,7 +133,7 @@ public final class PaperMetrics {
                     for(int j=ops.nextSetBit(i+1);j>=0;j=ops.nextSetBit(j+1))sum+=2*operationSimilarity[i][j];
                 chd+=n==0?0:sum/((double)n*n);
             }
-            double[] e=means(entitySimilarity,ea),u=means(ucSimilarity,ua);
+            double[] e=means(entitySimilarity,ea),u=means(ucSimilarity,layout.projectUseCases(ua));
             double[] result={ports/uc.size(),chd/uc.size(),e[0]-e[1],instability/uc.size(),u[0]-u[1],u[0],u[1]};
             cache.put(key,result);return result;
         }

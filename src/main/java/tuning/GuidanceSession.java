@@ -30,8 +30,8 @@ public final class GuidanceSession {
     public static GuidanceSession fromJob(JSONObject job,RunConfig config)throws Exception {
         GuidanceOptions o=job.getObject("guidance",GuidanceOptions.class);if(o==null||!o.enabled())return null;
         Path cal=Paths.get(job.getString("calibrationFile"));String sha=FilesIO.digest(Files.readAllBytes(cal));
-        JSONObject calibration=FilesIO.object(cal);Quality.Normalization n=job.getObject("normalization",Quality.Normalization.class);
-        if(!sha.equals(job.getString("calibrationSha256"))||!Objects.equals(calibration.getString("inputHash"),job.getString("inputHash"))||
+        JSONObject calibration=FilesIO.object(cal);GA.ChromosomeLayout.current().requireCompatible(calibration);Quality.Normalization n=job.getObject("normalization",Quality.Normalization.class);
+        if(!config.chromosomeMode.equals(calibration.getString("chromosomeMode")==null?GA.ChromosomeLayout.USECASE:calibration.getString("chromosomeMode")) || !sha.equals(job.getString("calibrationSha256"))||!Objects.equals(calibration.getString("inputHash"),job.getString("inputHash"))||
            !SearchRunner.METRICS.equals(calibration.getString("metricVersion"))||!SearchRunner.VERSION.equals(calibration.getString("algorithmVersion"))||
            calibration.getJSONArray("calibrationSeeds").toJavaList(Long.class).contains(config.seed)||!hash(n).equals(hash(calibration.get("normalization"))))throw new IllegalArgumentException("Guidance calibration binding mismatch");
         JSONObject context=new JSONObject();for(String key:Arrays.asList("inputHash","implementationHash","calibrationSha256"))context.put(key,job.get(key));
@@ -69,6 +69,9 @@ public final class GuidanceSession {
         List<SolutionRecord> population=new ArrayList<>();Map<String,SolutionRecord> unique=new TreeMap<>();
         for(Chromosome c:parent.getPopulace())if(SearchRunner.valid(SearchRunner.genes(c))&&GuidanceEvidence.groupsValid(SearchRunner.genes(c))){SolutionRecord r=SearchRunner.record(c);unique.putIfAbsent(Arrays.toString(r.chromosome),r);}population.addAll(unique.values());
         List<SolutionRecord> front=Quality.front(population);w.put("front",front);int metric=GuidanceEvidence.weakness(front,normalization,w);
+        w.put("automaticallySelectedMetric",w.get("selectedMetric"));w.put("targetMetricPolicy",options.targetMetric);
+        if(!"auto".equals(options.targetMetric)){metric=GuidanceEvidence.METRICS.indexOf(options.targetMetric);w.put("targetSelectionReason","USER_FIXED_TARGET; automatic diagnosis retained; zero-span does not exclude this target");}
+        w.put("selectedMetric",metric<0?null:GuidanceEvidence.METRICS.get(metric));
         SolutionRecord base=Quality.representative(front,normalization);if(reference==null&&base!=null)reference=base;w.put("base",base);w.put("fixedReference",reference);w.put("promptVersion",GuidanceEvidence.PROMPT_VERSION);
         String evidenceHash=hash(w);w.put("evidenceHash",evidenceHash);
         JSONObject old=null;if("replay".equals(options.mode)){
@@ -99,7 +102,7 @@ public final class GuidanceSession {
                         int[] proposed=model.compile(proposal,base),genes=SearchRunner.canonical(proposed);c.put("chromosome",genes);c.put("candidateHash",hash(genes));
                         if(!seen.add(Arrays.toString(genes)))throw new IllegalArgumentException("Duplicate/base partition");
                         SolutionRecord row=evaluator.evaluate(genes);candidateEvaluations++;c.put("solution",row);c.put("normalizedLoss",normalization.normalize(row.objectives));
-                        List<JSONObject> changes=new ArrayList<>();for(int i=0;i<genes.length;i++)if(proposed[i]!=base.chromosome[i]){JSONObject change=new JSONObject();change.put("element",i<GA.DiagramParser.numofUC?"uc:"+i:"entity:"+(i-GA.DiagramParser.numofUC));change.put("before",base.chromosome[i]);change.put("after",proposed[i]);changes.add(change);}c.put("computedChanges",changes);
+                        List<JSONObject> changes=new ArrayList<>();for(int i=0;i<genes.length;i++)if(proposed[i]!=base.chromosome[i]){JSONObject change=new JSONObject();change.put("element",i<GA.ChromosomeLayout.current().count()?GA.ChromosomeLayout.current().stableId(i):"entity:"+(i-GA.ChromosomeLayout.current().count()));change.put("before",base.chromosome[i]);change.put("after",proposed[i]);changes.add(change);}c.put("computedChanges",changes);
                         double[] delta=new double[5];for(int j=0;j<5;j++)delta[j]=row.metrics[j]-base.metrics[j];c.put("rawMetricDelta",delta);
                         String rejection=gate(row,base,reference,metric,normalization,options.lossTolerance);if(rejection!=null)throw new IllegalArgumentException(rejection);
                         JSONObject consistency=model.consistency(row);c.put("consistency",consistency);if(consistency.getBooleanValue("deterministicError"))throw new IllegalArgumentException("DETERMINISTIC_CONSISTENCY_ERROR");
@@ -115,7 +118,7 @@ public final class GuidanceSession {
                 LinkedHashMap<String,JSONObject> remaining=new LinkedHashMap<>(evidenceById);
                 for(int k=0;k<Math.min(options.maxSelected,populationSize)&&!remaining.isEmpty();k++){
                     JSONObject e=new JSONObject();e.put("contextHash",contextHash);e.put("windowEvidenceHash",evidenceHash);e.put("targetMetric",GuidanceEvidence.METRICS.get(metric));e.put("metricDefinitions",SelectionEvidence.metricDefinitions());e.put("selectionPromptVersion",LegacyAblationProtocol.choiceVersion());e.put("metricOrder",GuidanceEvidence.METRICS);e.put("base",base);e.put("reference",reference);e.put("normalization",normalization);e.put("dependencySnapshotHash",hash(model.snapshot));e.put("consistencyNonDiscriminative",same);
-                    JSONObject names=new JSONObject();names.put("useCases",model.snapshot.get("useCases"));names.put("entities",model.snapshot.get("entities"));if(!LegacyAblationProtocol.enabled())e.put("elementNames",names);
+                    JSONObject names=new JSONObject();names.put("useCases",model.snapshot.get("useCases"));names.put("entities",model.snapshot.get("entities"));if(GA.ChromosomeLayout.current().operationMode()){names.put("operations",model.snapshot.get("operations"));e.put("encodingLayout",GA.ChromosomeLayout.current().metadata());e.put("useCaseOperations",model.snapshot.get("useCaseOperations"));}if(!LegacyAblationProtocol.enabled())e.put("elementNames",names);
                     JSONObject choices=new JSONObject();choices.putAll(remaining);choices.put("KEEP",Collections.singletonMap("meaning","Stop selecting further candidates"));e.put("choices",choices);e.put("alreadySelected",JSON.parseArray(selected.toJSONString()));
                     JSONObject a;
                     if(old!=null){if(k>=old.getJSONArray("selectionCalls").size())throw new IllegalStateException("Replay missing Choice");JSONObject prior=old.getJSONArray("selectionCalls").getJSONObject(k);e.put("windowEvidenceHash",old.getString("evidenceHash"));if(!hash(e).equals(prior.getString("evidenceHash")))throw new IllegalStateException("Replay Choice evidence mismatch");a=prior.getJSONObject("response");}
@@ -149,9 +152,9 @@ public final class GuidanceSession {
     }
     public Map<String,Object> finish()throws Exception{
         if("replay".equals(options.mode)&&replayIndex!=replay.size())throw new IllegalStateException("Unused guidance replay windows");
-        JSONObject summary=new JSONObject();summary.put("version",VERSION);summary.put("mode",options.mode);summary.put("contextHash",contextHash);summary.put("windowCount",windows.size());summary.put("candidateEvaluations",candidateEvaluations);summary.put("guidanceMillis",millis);summary.put("auditDirectory",directory.toString());
+        JSONObject summary=new JSONObject();summary.put("version",VERSION);summary.put("mode",options.mode);summary.put("targetMetricPolicy",options.targetMetric);summary.put("chromosomeMode",GA.ChromosomeLayout.current().mode);summary.put("contextHash",contextHash);summary.put("windowCount",windows.size());summary.put("candidateEvaluations",candidateEvaluations);summary.put("guidanceMillis",millis);summary.put("auditDirectory",directory.toString());
         for(JSONObject s:Arrays.asList(llmStats,jevStats))s.put("totalTokens",s.getBooleanValue("usageComplete")?s.get("knownTokens"):null);summary.put("llm",llmStats);summary.put("jev",jevStats);
-        int count=0,retained=0;StringBuilder md=new StringBuilder("# 小模型生成与 JEV 批量优选\n\n模式：`"+options.mode+"`。仅提出下一代候选；NSGA-II 决定留存。\n\n|窗口结束代|短板|生成请求|候选|优选|下一代环境选择留存|说明|\n|---:|---|---:|---:|---:|---:|---|\n");
+        int count=0,retained=0;StringBuilder md=new StringBuilder("# 小模型生成与 JEV 批量优选\n\n模式：`"+options.mode+"`；目标策略：`"+options.targetMetric+"`；编码：`"+GA.ChromosomeLayout.current().mode+"`。仅提出下一代候选；NSGA-II 决定留存。\n\n|窗口结束代|短板|生成请求|候选|优选|下一代环境选择留存|说明|\n|---:|---|---:|---:|---:|---:|---|\n");
         StringBuilder jsonl=new StringBuilder();for(JSONObject w:windows){count+=w.getIntValue("selectedCount");retained+=w.getIntValue("retainedCount");md.append("|").append(w.get("generation")).append("|").append(w.get("selectedMetric")).append("|").append(w.getJSONArray("generationCalls").size()).append("|").append(w.getJSONArray("candidates").size()).append("|").append(w.getIntValue("selectedCount")).append("|").append(w.getIntValue("retainedCount")).append("|").append(w.getOrDefault("skipReason",w.getOrDefault("selectionStopped","完成"))).append("|\n");jsonl.append(w.toJSONString()).append('\n');}
         summary.put("selectedCount",count);summary.put("retainedCount",retained);summary.put("retentionRate",count==0?null:(double)retained/count);
         md.append("\n实际额外候选评价：").append(candidateEvaluations).append("。LLM 与 JEV 分别统计；未知 tokens 保持 null。\n\n四层 `.dep` 记录原关联及派生访问支持，不包含契约、读写类型或执行顺序。跨服务不自动等于不一致；一致性无区分度时如实标注。关闭生成不改变原随机数路径。\n\n报告中的优选不代表全局最优或保证指标改善。窗口信号受概率控制及引导共同影响。逐窗口 JSON 包含提示词、原始响应、拒绝原因、指标、证据、Choice 与留存。\n");

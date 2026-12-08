@@ -43,6 +43,7 @@ public final class GuidanceClients {
     }
     public static JSONObject generate(GuidanceOptions options,JSONObject task){
         JSONObject req=new JSONObject();req.put("model",options.generator.model);req.put("temperature",options.generator.temperature);req.put("stream",false);req.put("response_format",Collections.singletonMap("type","json_object"));
+        req.put("max_tokens",options.generator.maxOutputTokens);
         JSONArray messages=new JSONArray();JSONObject system=new JSONObject();system.put("role","system");system.put("content",LegacyAblationProtocol.generationInstructions());messages.add(system);
         JSONObject user=new JSONObject();user.put("role","user");user.put("content",task.toJSONString());messages.add(user);req.put("messages",messages);
         String url=options.generator.baseUrl.replaceAll("/+$","")+"/chat/completions";

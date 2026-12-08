@@ -48,8 +48,8 @@ public final class OnlineControlSession {
         String file=job.getString("calibrationFile"),sha=job.getString("calibrationSha256"),audit=job.getString("auditDirectory");
         if(file==null || sha==null || audit==null)throw new IllegalArgumentException("Online run requires calibration source, hash and audit directory");
         Path source=Paths.get(file);if(!FilesIO.digest(Files.readAllBytes(source)).equals(sha))throw new IllegalArgumentException("Calibration file SHA-256 mismatch");
-        JSONObject cal=FilesIO.object(source);
-        if(!Objects.equals(cal.getString("inputHash"),job.getString("inputHash")) || !SearchRunner.METRICS.equals(cal.getString("metricVersion")) || !SearchRunner.VERSION.equals(cal.getString("algorithmVersion")))
+        JSONObject cal=FilesIO.object(source);GA.ChromosomeLayout.current().requireCompatible(cal);
+        if(!config.chromosomeMode.equals(cal.getString("chromosomeMode")==null?GA.ChromosomeLayout.USECASE:cal.getString("chromosomeMode")) || !Objects.equals(cal.getString("inputHash"),job.getString("inputHash")) || !SearchRunner.METRICS.equals(cal.getString("metricVersion")) || !SearchRunner.VERSION.equals(cal.getString("algorithmVersion")))
             throw new IllegalArgumentException("Calibration input/metric/algorithm mismatch");
         if(cal.getJSONArray("calibrationSeeds")==null || cal.getJSONArray("calibrationSeeds").toJavaList(Long.class).contains(config.seed))throw new IllegalArgumentException("Missing calibration seeds or formal seed overlaps calibration");
         Quality.Normalization n=job.getObject("normalization",Quality.Normalization.class);validateNormalization(n);
@@ -113,6 +113,9 @@ public final class OnlineControlSession {
         row.put("generation",generation);row.put("probability",probability);row.put("effectiveFloatProbability",(double)(float)probability);generations=generation;window.add(row);
         monitoringMillis+=(System.nanoTime()-start)/1e6;
         append(audit.resolve("generation-stats.jsonl"),row);
+    }
+    public RuntimeTrace runtimeTrace()throws Exception {
+        return Boolean.parseBoolean(System.getenv("UNIFYMS_RUNTIME_TRACE")) || Boolean.getBoolean("unifyms.runtimeTrace") ? new RuntimeTrace(audit,normalization) : null;
     }
     public static String rule(JSONObject evidence,OnlineControlOptions o) {
         JSONObject w=evidence.getJSONObject("currentWindow");

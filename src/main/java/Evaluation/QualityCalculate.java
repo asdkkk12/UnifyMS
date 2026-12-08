@@ -53,7 +53,7 @@ public class QualityCalculate {
 
     public static int[][][] generateInterface(ArrayList<ArrayList<Integer>>divi, ArrayList<ArrayList<Integer>>Edivi){
         Map<Integer, Integer> M = new HashMap<>();
-        ArrayList<double[]>UCtoE = DiagramParser.instancegetUCtoE;
+        ArrayList<double[]>UCtoE = GA.ChromosomeLayout.current().accessMatrix();
         ArrayList<double[]>EtoE = DiagramParser.instancegetEtoE;
 
         int Mcnt = 0;

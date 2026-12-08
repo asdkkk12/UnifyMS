@@ -34,14 +34,15 @@ public final class SearchRunner {
     }
     public RunResult run(RunConfig cfg,OnlineControlSession online)throws Exception {return run(cfg,online,null);}
     public RunResult run(RunConfig cfg,OnlineControlSession online,GuidanceSession guidance)throws Exception {
+        ChromosomeLayout.configure(cfg.chromosomeMode);
         cfg.resolvePopulationSize(); evaluations=0; SearchRandom.seed(cfg.seed);
-        if(DiagramParser.numofUC<1) throw new IllegalArgumentException("Input contains no use cases");
-        if(DiagramParser.numofUC>=1000) throw new IllegalArgumentException("Legacy initializer supports fewer than 1000 use cases");
+        if(ChromosomeLayout.current().count()<1) throw new IllegalArgumentException("Input contains no functional elements");
+        if(ChromosomeLayout.current().count()>=1000) throw new IllegalArgumentException("Legacy initializer supports fewer than 1000 functional elements");
         long start=System.nanoTime();
         Configuration config=new Configuration(objectives());
         config.setPopulationSize(cfg.populationSize);
         config.setGenerations(cfg.generations);
-        config.setChromosomeLength(DiagramParser.numofUC+DiagramParser.numofEntity);
+        config.setChromosomeLength(ChromosomeLayout.current().count()+DiagramParser.numofEntity);
         config.completeSilence();
         NSGA2 ga=new NSGA2(config);
         Initpop init=new Initpop(); GeneticCode code=new GeneticCode();
@@ -49,15 +50,20 @@ public final class SearchRunner {
         Childpop children=new Childpop();
         Population parent=prepare(ga,init.produce(cfg.populationSize,config.getChromosomeLength(),code,null));
         Population child=prepare(ga,children.produce(parent,crossover,new Mymutation(),cfg.populationSize));
+        RuntimeTrace trace=online==null?null:online.runtimeTrace();
+        List<int[]> injectedGuides=Collections.emptyList();
         int completed=1;
         // Reserve 2N evaluations for the final P+Q merge. A further generation costs 3N.
         while(cfg.evaluationBudget==0 ? completed<cfg.generations :
               evaluations+5L*cfg.populationSize<=cfg.evaluationBudget) {
             if(online!=null)online.observe(parent,child,completed);
+            List<RunResult.SolutionRecord> previousParent=trace==null?null:RuntimeTrace.capture(parent);
             parent=ga.getChildFromCombinedPopulation(prepare(ga,Service.combinePopulation(parent,child)));
+            if(trace!=null){long traceStart=System.nanoTime();trace.record(completed,previousParent,child,parent,injectedGuides,evaluations);online.monitoringMillis+=(System.nanoTime()-traceStart)/1e6;}
             if(guidance!=null)guidance.recordRetention(completed,parent);
             if(online!=null)online.afterSelection(completed,true,crossover,evaluations,guidance!=null);
             List<int[]> guides=guidance==null?Collections.emptyList():guidance.afterSelection(completed,parent,this::evaluateCandidate);
+            injectedGuides=guides;
             if(guides.isEmpty())child=prepare(ga,children.produce(parent,crossover,new Mymutation(),cfg.populationSize));
             else {
                 List<Chromosome> next=new ArrayList<>();
@@ -70,7 +76,9 @@ public final class SearchRunner {
             completed++;
         }
         if(online!=null)online.observe(parent,child,completed);
+        List<RunResult.SolutionRecord> finalParent=trace==null?null:RuntimeTrace.capture(parent);
         Population elite=ga.getChildFromCombinedPopulation(prepare(ga,Service.combinePopulation(parent,child)));
+        if(trace!=null){long traceStart=System.nanoTime();trace.record(completed,finalParent,child,elite,injectedGuides,evaluations);online.monitoringMillis+=(System.nanoTime()-traceStart)/1e6;}
         if(guidance!=null)guidance.recordRetention(completed,elite);
         RunResult result=new RunResult(); result.config=cfg; result.evaluations=evaluations;
         result.populationSizing=cfg.populationSizingEvidence;
@@ -115,12 +123,12 @@ public final class SearchRunner {
         int[] a=new int[c.getLength()]; for(int i=0;i<a.length;i++) a[i]=(Integer)c.getAllele(i).getGene(); return a;
     }
     public static boolean valid(int[] genes) {
-        int u=DiagramParser.numofUC;
+        int u=ChromosomeLayout.current().count();
         if(u<1 || genes.length!=u+DiagramParser.numofEntity) return false;
         Set<Integer> services=new HashSet<>();
         for(int i=0;i<u;i++){ if(genes[i]<0 || genes[i]>=u)return false; services.add(genes[i]); }
         for(int i=u;i<genes.length;i++) if(!services.contains(genes[i])) return false;
-        return true;
+        return !ChromosomeLayout.current().operationMode() || GuidanceEvidence.groupsValid(genes);
     }
     public static int[] canonical(int[] genes) {
         Map<Integer,Integer> labels=new LinkedHashMap<>(); int[] out=genes.clone();
@@ -131,22 +139,25 @@ public final class SearchRunner {
         RunResult.SolutionRecord row=new RunResult.SolutionRecord();
         row.chromosome=canonical(genes(c)); row.objectives=new double[5]; row.metrics=new double[5];
         for(int j=0;j<5;j++){row.objectives[j]=c.getObjectiveValue(j);row.metrics[j]=(j==0?-1:1)*row.objectives[j];}
-        for(int i=0;i<DiagramParser.numofUC;i++) row.serviceCount=Math.max(row.serviceCount,row.chromosome[i]+1);
+        for(int i=0;i<ChromosomeLayout.current().count();i++) row.serviceCount=Math.max(row.serviceCount,row.chromosome[i]+1);
+        ChromosomeLayout layout=ChromosomeLayout.current();
+        int[] projected=layout.projectUseCases(row.chromosome);
         for(int s=0;s<row.serviceCount;s++) {
-            Map<String,Object> service=new LinkedHashMap<>(); List<String> uc=new ArrayList<>(),entities=new ArrayList<>();
+            Map<String,Object> service=new LinkedHashMap<>(); List<String> uc=new ArrayList<>(),entities=new ArrayList<>(),ops=new ArrayList<>();
             service.put("id",s);
             for(int i=0;i<row.chromosome.length;i++) if(row.chromosome[i]==s) {
-                if(i<DiagramParser.numofUC) uc.add(DiagramParser.instancegetPostoUC.get(i));
-                else entities.add(DiagramParser.instancegetPostoEntity.get(i-DiagramParser.numofUC));
+                if(i<layout.count()) {if(layout.operationMode())ops.add(layout.names.get(i));else uc.add(DiagramParser.instancegetPostoUC.get(i));}
+                else entities.add(DiagramParser.instancegetPostoEntity.get(i-ChromosomeLayout.current().count()));
             }
+            if(layout.operationMode()){for(int u=0;u<projected.length;u++)if(projected[u]==s)uc.add(DiagramParser.instancegetPostoUC.get(u));service.put("operations",ops);}
             service.put("useCases",uc); service.put("entities",entities); row.services.add(service);
         }
         // Export required/provided entity interfaces using the unchanged legacy interface calculation.
         ArrayList<ArrayList<Integer>> useCases=new ArrayList<>(),entities=new ArrayList<>();
         for(int s=0;s<row.serviceCount;s++){useCases.add(new ArrayList<>());entities.add(new ArrayList<>());}
         for(int i=0;i<row.chromosome.length;i++) {
-            if(i<DiagramParser.numofUC)useCases.get(row.chromosome[i]).add(i);
-            else entities.get(row.chromosome[i]).add(i-DiagramParser.numofUC);
+            if(i<ChromosomeLayout.current().count())useCases.get(row.chromosome[i]).add(i);
+            else entities.get(row.chromosome[i]).add(i-ChromosomeLayout.current().count());
         }
         int[][][] interfaces=QualityCalculate.generateInterface(useCases,entities);
         for(int s=0;s<row.serviceCount;s++) {

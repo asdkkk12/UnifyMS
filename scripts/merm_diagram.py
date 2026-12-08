@@ -119,6 +119,7 @@ def short_port(n):
 
 
 def draw(model, view):
+    operation_mode=model.get('metadata',{}).get('chromosomeMode')=='operation-class'
     nodes={n['id']:n for n in model['nodes']}
     services={s['id']:s for s in model['services']}
     groups={sid:[n for n in model['nodes'] if n['service']==sid] for sid in services}
@@ -167,7 +168,7 @@ def draw(model, view):
                     for i,n in enumerate(row):
                         label=short_port(n) if kind=='systeminterface' else n['name']
                         lines=([a['name']+': '+a['type'] for a in n['attributes']] if kind=='entity' else
-                               [f'{len(n["operations"])} operations · 点击查看'] if kind=='userinterface' else [])
+                               ([op['name'] for op in n['operations']] if operation_mode else [f'{len(n["operations"])} operations · 点击查看']) if kind=='userinterface' else [])
                         header=max(42,len(wrap(label,32))*20+20)
                         height=header+16+sum(len(wrap(line,32))*18 for line in lines) if lines else header+12
                         positions[n['id']]=(x+24+i*310,row_y,288,height)
@@ -193,7 +194,7 @@ def draw(model, view):
          '<defs>'+''.join(f'<marker id="{name}-{view}" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="9" markerHeight="9" orient="auto"><path d="{path}" fill="{fill}" stroke="#64748b" stroke-width="1.3"/></marker>' for name,path,fill in [('arrow','M2 2 L10 6 L2 10','none'),('triangle','M1 1 L11 6 L1 11 Z','white'),('diamond','M1 6 L6 1 L11 6 L6 11 Z','#64748b'),('hollow','M1 6 L6 1 L11 6 L6 11 Z','white')])+'</defs>',
          '<style type="text/css">text{font:15px Arial,"PingFang SC","Microsoft YaHei",sans-serif;fill:#172b4d}.title{font-size:28px;font-weight:bold}.heading{font-size:20px;font-weight:bold}.small{font-size:13px;fill:#64748b}.section-title{font-size:12px;font-weight:bold;fill:#64748b;letter-spacing:1px}.node-title{font-size:15px;font-weight:bold}.detail-line{font-size:13px;fill:#52657a}.edge{cursor:pointer}.edge-label{font-size:12px;fill:#52657a}.node{cursor:pointer}.muted{opacity:.12}.highlight rect,.highlight ellipse{stroke:#ec4899;stroke-width:3}.hide-details .detail-line{visibility:hidden}.relation{display:none}.interface-extra{display:none}.node:hover rect,.node:hover ellipse{stroke-width:2.5}.selected rect,.selected ellipse{stroke:#2563eb;stroke-width:2.5}</style>',
          '<rect width="100%" height="100%" fill="#f6f8fc"/><g class="stage">',
-         text(52,48,model['name']+' / '+('微服务用例图' if view=='usecases' else '实体与接口图'),'title',180),
+         text(52,48,model['name']+(' / 操作＋类' if operation_mode else '')+' / '+('微服务用例图' if view=='usecases' else '实体与接口图'),'title',180),
          text(52,78,('各服务旁的参与者为同一模型元素的局部副本；颜色区分参与者，完整关联全部保留。' if view=='usecases' else '概览合并同一服务对的接口；实体关系按需展开。箭头：需求服务 → 提供服务。'),'small',180),
          text(52,103,f'{len(services)} 个服务 · {model["counts"].get("uc",0)} 个用例 · {model["counts"].get("entity",0)} 个实体 · 点击查看来源与完整属性','small',180)]
     section_labels={'entity':'ENTITIES / 实体','userinterface':'OPERATIONS / 操作','systeminterface':'INTERFACES / 接口'}

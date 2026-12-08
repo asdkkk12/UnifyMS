@@ -44,6 +44,7 @@ def configuration(args, output):
                validationSeeds=args.test_seeds, evaluationBudget=0,
                systems=[dict(id=args.case, input=str(args.input))],
                jev=dict(endpoint=args.endpoint, model=args.model, timeoutMillis=60000))
+    cfg['chromosomeMode'] = getattr(args, 'chromosome_mode', None) or 'usecase-class'
     cfg['onlineControl'] = getattr(args, 'control_options', {'mode': 'off', 'intervalGenerations': 10})
     cfg['guidance'] = getattr(args, 'guidance_options', {'mode': 'off'})
     if args.profile == 'smoke':
@@ -96,6 +97,7 @@ def publish_report(args, output, snapshot, experiment, test_seeds):
     if input_digest(args.input) != cal['inputHash']:
         raise ValueError('Source differs from calibration input')
     chosen = selection['choice']
+    chromosome_mode = cal.get('chromosomeMode','usecase-class')
     paper_metrics = cal.get('metricVersion') == PAPER_METRIC_VERSION
     candidates = cal['candidates']
     baseline = max(sorted(candidates), key=lambda key: candidates[key]['meanHv'])
@@ -112,6 +114,8 @@ def publish_report(args, output, snapshot, experiment, test_seeds):
         if run['run']['config']['id'] != chosen or run['run']['config']['seed'] != seed:
             raise ValueError('Formal run does not use selected configuration/seed')
         config = run['run']['config']
+        if config.get('chromosomeMode','usecase-class') != chromosome_mode:
+            raise ValueError('Run chromosome mode differs from calibration')
         candidate = candidates[chosen]['config']
         for key in ('populationSize', 'generations', 'crossoverProbability', 'crossP'):
             if config[key] != candidate[key]:
@@ -210,7 +214,21 @@ def publish_report(args, output, snapshot, experiment, test_seeds):
         rep = run['representative']
         values = [seed, chosen]+rep['metrics']+[run['hv'], rep['serviceCount'], run['run']['evaluations'], run['run']['searchMillis']/1000]
         lines.append('|'+'|'.join(fmt(v) for v in values)+'|')
-    summary = dict(samples=len(runs), seeds=test_seeds, initialChoice=chosen, controlMode=control, guidanceMode=guidance,
+    if chromosome_mode == 'operation-class':
+        lines += ['', '### 操作与原用例追溯', '',
+                  '编码：`operation-class`。用例放置按操作多数归属投影；跨服务操作仍按实际归属展示。UCM 使用原用例公式。', '',
+                  '|种子|服务|实际操作|投影用例|', '|---:|---:|---|---|']
+        for seed, path, run in runs:
+            record = run.get('run', run)
+            rep = run.get('representative', {})
+            for service in rep.get('services', []):
+                lines.append('|'+str(record.get('config',{}).get('seed',''))+'|'+str(service['id'])+'|'+', '.join(service.get('operations',[]))+'|'+', '.join(service['useCases'])+'|')
+        snapshot_data = read(snapshot)
+        lines += ['', '原用例—操作关联：', '', '|原用例|操作|', '|---|---|']
+        for uc, ops in sorted(snapshot_data['useCaseOperations'].items()):
+            lines.append('|'+uc+'|'+', '.join(sorted(ops))+'|')
+    target_policies = sorted({(r['run'].get('guidance') or {}).get('targetMetricPolicy','auto') for _,_,r in runs})
+    summary = dict(chromosomeMode=chromosome_mode, targetMetricPolicies=target_policies, samples=len(runs), seeds=test_seeds, initialChoice=chosen, controlMode=control, guidanceMode=guidance,
                    means={name:statistics.mean(r['representative']['metrics'][i] for _,_,r in runs) for i,name in enumerate(METRICS)},
                    sampleStandardDeviations={name:(statistics.stdev(r['representative']['metrics'][i] for _,_,r in runs) if len(runs)>1 else None) for i,name in enumerate(METRICS)},
                    meanHv=statistics.mean(r['hv'] for _,_,r in runs),
@@ -242,7 +260,7 @@ def publish_report(args, output, snapshot, experiment, test_seeds):
         else:
             lines.append(f'|{seed}|—|0|0|0|固定|—|—|—|未启用监测|')
     lines += audit_details
-    lines += ['', '### 小模型定向生成与批量优选', '', f'候选模式：`{guidance}`；每 10 代观察，末代不请求。引导候选占用下一代子代位置，总数保持 N，统一环境选择。',
+    lines += ['', '### 小模型定向生成与批量优选', '', f'候选模式：`{guidance}`；目标策略：`{", ".join(target_policies)}`；每 10 代观察，末代不请求。引导候选占用下一代子代位置，总数保持 N，统一环境选择。',
               '生成 LLM 与优选 JEV 独立统计。冻结首窗口参考，目标严格改善，其他损失增加不超过配置门槛；结果不保证优于原搜索。',
               '|种子|窗口|候选额外评价|优选数|下一代留存数|LLM 请求/tokens|优选 JEV 请求/tokens|审计|', '|---|---:|---:|---:|---:|---|---|---|']
     for seed, path, run in runs:
@@ -370,6 +388,8 @@ def main():
     p.add_argument('--reuse-run-config', type=Path, help='Reuse a compatible existing experiment config; do not recalibrate or reselect')
     p.add_argument('--monitor-control', action='store_true', help='Collect identical monitoring with a fixed probability')
     p.add_argument('--replay-file', type=Path, help='Source control-decisions.jsonl for one seed')
+    p.add_argument('--chromosome-mode', choices=['usecase-class','operation-class'], default=None)
+    p.add_argument('--target-metric', choices=['auto']+METRICS, default=None)
     p.add_argument('--guidance', choices=['off','numeric','jev','replay'], default=None)
     p.add_argument('--guidance-config', type=Path, help='JSON guidance options; credentials only from environment')
     p.add_argument('--guidance-replay-file', type=Path)
@@ -395,6 +415,8 @@ def main():
     args.guidance_options = read(args.guidance_config) if args.guidance_config else {}
     args.guidance_options = args.guidance_options.get('guidance', args.guidance_options)
     args.guidance = args.guidance or ('jev' if args.compare_guidance else args.guidance_options.get('mode','off'))
+    if args.target_metric is not None:
+        args.guidance_options['targetMetric'] = args.target_metric
     args.guidance_options['mode'] = args.guidance
     if args.guidance_replay_file:
         args.guidance_options['replayFile'] = str(args.guidance_replay_file.resolve())
@@ -446,6 +468,13 @@ def main():
         cfg = read(args.reuse_run_config)
         if args.guidance_config:
             p.error('Reuse must preserve the stored guidance policy')
+        stored_mode = cfg.get('chromosomeMode','usecase-class')
+        stored_target = cfg.get('guidance',{}).get('targetMetric','auto')
+        if args.chromosome_mode is not None and args.chromosome_mode != stored_mode:
+            p.error('Cannot reuse calibration across chromosome modes')
+        if args.target_metric is not None and args.target_metric != stored_target:
+            p.error('Reuse must preserve the stored target metric policy')
+        args.chromosome_mode = stored_mode
         args.guidance_options = cfg.get('guidance', {'mode':'off'})
         if requested_guidance is None:
             args.guidance = args.guidance_options.get('mode','off')
@@ -461,6 +490,13 @@ def main():
             p.error('Formal seeds overlap existing calibration')
     elif args.mode == 'run' and (args.control == 'replay' or args.guidance == 'replay'):
         p.error('Replay requires --reuse-run-config to preserve the exact calibration binding')
+    if args.mode == 'report':
+        cal = read(args.experiment/args.case/'calibration.json')
+        stored_mode = cal.get('chromosomeMode','usecase-class')
+        if args.chromosome_mode is not None and args.chromosome_mode != stored_mode:
+            p.error('Report chromosome mode differs from calibration')
+        args.chromosome_mode = stored_mode
+    args.chromosome_mode = args.chromosome_mode or 'usecase-class'
     env = os.environ.copy()
     if args.mode == 'run' and ((args.selector == 'jev' and not args.reuse_run_config) or args.control == 'jev' or args.compare_online or args.guidance == 'jev') and not env.get('TYPESAFE_API_KEY'):
         if not sys.stdin.isatty():
@@ -502,7 +538,7 @@ def main():
             cp = str(ROOT/'target/classes')+os.pathsep+classpath.read_text().strip()
             java = ['java','-cp',cp]
         if args.mode == 'run':
-            stage('snapshot',java+['tuning.MermSnapshot',str(args.input),str(snapshot)])
+            stage('snapshot',java+['tuning.MermSnapshot',str(args.input),str(snapshot),args.chromosome_mode])
         if args.mode == 'run':
             configpath = args.reuse_run_config.resolve() if args.reuse_run_config else output/'run-config.json'
             write_json(output/'run-config.json', cfg)
@@ -533,7 +569,7 @@ def main():
                 if not args.test_seeds:
                     raise ValueError('No formal result files; provide --test-seeds or the correct experiment root')
         if not args.snapshot and args.mode != 'run':
-            stage('snapshot',java+['tuning.MermSnapshot',str(args.input),str(snapshot)])
+            stage('snapshot',java+['tuning.MermSnapshot',str(args.input),str(snapshot),args.chromosome_mode])
         print('[export-visualize-report]', flush=True)
         row = dict(stage='export-visualize-report', status='running')
         status['stages'].append(row)

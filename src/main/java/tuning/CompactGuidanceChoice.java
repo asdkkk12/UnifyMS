@@ -11,10 +11,11 @@ public final class CompactGuidanceChoice {
         // Normalize a copy so both paths have identical traversal and null handling.
         evidence=JSON.parseObject(JSON.toJSONString(evidence,JSONWriter.Feature.WriteNulls));
         JSONObject out=new JSONObject();
-        for(String k:Arrays.asList("contextHash","windowEvidenceHash","targetMetric","metricOrder","normalization","dependencySnapshotHash","consistencyNonDiscriminative"))
+        for(String k:Arrays.asList("contextHash","windowEvidenceHash","targetMetric","metricOrder","normalization","dependencySnapshotHash","consistencyNonDiscriminative","encodingLayout","useCaseOperations"))
             if(evidence.containsKey(k))out.put(k,evidence.get(k));
         out.put("version",GuidanceClients.CHOICE_PROMPT_VERSION);
         out.put("encoding","chromosome: use cases then entities. Graph rows useCaseOperation=[uc index,op index], operationEntity=[uc index,op index,entity index]; integer i denotes stable uc:i/operation:i/entity:i. Nonstandard IDs remain strings. Every relation retained. Derive caller/provider and all remote edges from graph plus chromosome; checkSummary accounts for every checked edge, exceptions retain every failure/unknown. No remote edge list is needed twice. Summary is deterministic program evidence, not an LLM judgment. Missing checks mean unknown; remote access is legal; no behavior equivalence proof.");
+        if(evidence.containsKey("encodingLayout"))out.put("encoding","chromosome: operations then entities; encodingLayout defines stable geneOrder and entityOffset. Graph useCaseOperation records original UC associations; operationEntity=[null,operation index,entity index]. Derive callers from operation genes and providers from entity genes. UCM uses original use cases projected by majority operation count; ties use earliest stable operation. Every operation has exactly one owner. Cross-service access is legal; structural checks do not prove behavior equivalence.");
         for(String k:Arrays.asList("base","reference")) {
             JSONObject row=evidence.getJSONObject(k);
             if(row!=null){JSONObject summary=fields(row,"chromosome","metrics","serviceCount","valid");

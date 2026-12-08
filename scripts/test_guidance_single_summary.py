@@ -12,6 +12,23 @@ spec=importlib.util.spec_from_file_location('single_summary',ROOT/'scripts/summa
 summary=importlib.util.module_from_spec(spec);spec.loader.exec_module(summary)
 
 class SingleSummaryTests(unittest.TestCase):
+    def test_input_aware_size_uses_resolved_calibration(self):
+        nominal=dict(id='C0',populationSize=200,generations=100,crossoverProbability=.7,crossP=.5)
+        resolved=dict(nominal,populationSize=160)
+        cfg=dict(populationSizing='input-aware',candidates=[nominal])
+        cal=dict(populationSizingPolicy='input-aware',candidates={'C0':{'config':resolved}})
+        self.assertEqual(summary.effective_initial(cfg,cal,'C0')['populationSize'],160)
+        cfg['populationSizing']='legacy-fixed'
+        with self.assertRaisesRegex(ValueError,'populationSize'):
+            summary.effective_initial(cfg,cal,'C0')
+
+    def test_resolution_does_not_allow_different_generations(self):
+        nominal=dict(id='C0',populationSize=200,generations=100,crossoverProbability=.7,crossP=.5)
+        cfg=dict(populationSizing='input-aware',candidates=[nominal])
+        cal=dict(populationSizingPolicy='input-aware',candidates={'C0':{'config':dict(nominal,populationSize=160,generations=200)}})
+        with self.assertRaisesRegex(ValueError,'generations'):
+            summary.effective_initial(cfg,cal,'C0')
+
     def test_mean_uses_all_ten_and_sample_sd(self):
         values=list(range(10));d=summary.describe(values)
         self.assertEqual(d['mean'],4.5)

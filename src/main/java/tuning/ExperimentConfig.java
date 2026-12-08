@@ -1,6 +1,7 @@
 package tuning;
 import java.util.*;
 public class ExperimentConfig {
+    public String chromosomeMode=GA.ChromosomeLayout.USECASE;
     public String populationSizing="input-aware";
     public String profile="formal";
     public String outputDirectory="output/jev-tuning";
@@ -29,7 +30,8 @@ public class ExperimentConfig {
         new RunConfig("C3",200,100,.5,.25),new RunConfig("C4",200,100,.9,.75),new RunConfig("C5",100,200,.9,.25)));}
     public void validate() {
         if(!Arrays.asList("input-aware","legacy-fixed").contains(populationSizing))throw new IllegalArgumentException("Unknown population sizing policy");
-        for(RunConfig c:candidates)c.populationSizing=populationSizing;
+        GA.ChromosomeLayout.validate(chromosomeMode);
+        for(RunConfig c:candidates){c.populationSizing=populationSizing;c.chromosomeMode=chromosomeMode;}
         if(onlineControl==null)throw new IllegalArgumentException("Missing onlineControl options");
         onlineControl.validate();guidance.validate();
         if(onlineControl.intervalGenerations!=10)throw new IllegalArgumentException("New experiments require a shared 10-generation window");

@@ -48,7 +48,7 @@ public class Mycross extends AbstractCrossover {
 
     private Chromosome prepareChildChromosome(Chromosome chromosome1) {
         List<AbstractAllele> geneticCode = new ArrayList();
-        int UCnum = DiagramParser.numofUC;
+        int UCnum = ChromosomeLayout.current().count();
         float crossP = moveProbability;
         int numofMS = 0;
         int[] mapp = new int[UCnum+1];
@@ -130,14 +130,18 @@ public class Mycross extends AbstractCrossover {
         }
 
         for (int j = 0; j < DiagramParser.instancegetRelatedEntity.size(); j++) {
-            int firstID = DiagramParser.instancegetRelatedEntity.get(j).get(0)+DiagramParser.numofUC;
+            int firstID = DiagramParser.instancegetRelatedEntity.get(j).get(0)+ChromosomeLayout.current().count();
             for (int k = 1; k < DiagramParser.instancegetRelatedEntity.get(j).size(); k++) {
-                int secondID = DiagramParser.instancegetRelatedEntity.get(j).get(k)+DiagramParser.numofUC;
+                int secondID = DiagramParser.instancegetRelatedEntity.get(j).get(k)+ChromosomeLayout.current().count();
                 origin.set(secondID,origin.get(firstID));
             }
         }
 
 
+        if(ChromosomeLayout.current().operationMode()) {
+            int[] genes=new int[origin.size()];for(int i=0;i<genes.length;i++)genes[i]=origin.get(i);
+            ChromosomeLayout.current().repairGroups(genes);for(int i=UCnum;i<genes.length;i++)origin.set(i,genes[i]);
+        }
         for (int i = 0; i < origin.size(); i++) {
             geneticCode.add(i, new IntegerAllele(origin.get(i)));
         }
@@ -161,7 +165,7 @@ public class Mycross extends AbstractCrossover {
     }
 
     public List<Chromosome> perform(Population population) {
-        int numUC = GA.DiagramParser.numofUC;
+        int numUC = GA.ChromosomeLayout.current().count();
         int numEntity =GA.DiagramParser.numofEntity;
         List<Chromosome> parent = this.crossoverParticipantCreator.create(population);
         TreeSet<Integer> ss = new TreeSet<>();

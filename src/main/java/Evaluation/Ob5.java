@@ -10,7 +10,7 @@ public class Ob5 extends AbstractObjectiveFunction {
 
     @Override
     public double getValue(Chromosome chromosome) {
-        ArrayList<double[]> UCtoE = DiagramParser.instancegetUCtoE;
+        ArrayList<double[]> UCtoE = GA.ChromosomeLayout.current().accessMatrix();
         ArrayList<double[]> EtoE = DiagramParser.instancegetEtoE;
         ArrayList<ArrayList<Integer>>divi =new ArrayList<>();
         ArrayList<ArrayList<Integer>>Edivi =new ArrayList<>();

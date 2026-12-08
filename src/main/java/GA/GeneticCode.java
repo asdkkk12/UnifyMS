@@ -13,7 +13,7 @@ public class GeneticCode implements GeneticCodeProducer {
         length = length/1000;
         List<IntegerAllele> geneticCode = new ArrayList();
         HashMap<Integer,String>  instancegetPostoUC = DiagramParser.instancegetPostoUC;
-        int UCnum = instancegetPostoUC.size();
+        int UCnum = ChromosomeLayout.current().count();
         ArrayList<Integer> sortedArray = new ArrayList<>();
         ArrayList<Integer> tempArray = new ArrayList<>();
         for (int i = 0; i < UCnum; ++i) {
@@ -33,6 +33,10 @@ public class GeneticCode implements GeneticCodeProducer {
             geneticCode.add(i, new IntegerAllele(value));
         }
 
+        if(ChromosomeLayout.current().operationMode()) {
+            int[] genes=new int[geneticCode.size()];for(int i=0;i<genes.length;i++)genes[i]=geneticCode.get(i).getGene();
+            ChromosomeLayout.current().repairGroups(genes);for(int i=UCnum;i<genes.length;i++)geneticCode.set(i,new IntegerAllele(genes[i]));
+        }
         return geneticCode;
     }
 }

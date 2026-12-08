@@ -11,6 +11,9 @@ public final class ExternalResults {
         if(method==null || !method.matches("[A-Za-z0-9_-]+"))throw new IllegalArgumentException("Invalid method ID");
         if(!hash.equals(submission.getString("inputHash")) || !SearchRunner.METRICS.equals(submission.getString("metricVersion")))throw new IllegalArgumentException("External input/metric version mismatch");
         if(!Arrays.asList("tool","llm-direct").contains(submission.getString("kind")))throw new IllegalArgumentException("Expected tool or llm-direct kind");
+        String mode=calibration.getString("chromosomeMode");if(mode==null)mode=GA.ChromosomeLayout.USECASE;
+        String submittedMode=submission.getString("chromosomeMode");if(submittedMode==null)submittedMode=GA.ChromosomeLayout.USECASE;
+        if(!mode.equals(submittedMode))throw new IllegalArgumentException("External chromosome mode mismatch");
         JSONArray runs=submission.getJSONArray("runs");if(runs==null || runs.isEmpty())throw new IllegalArgumentException("No external runs");
         Set<Long> seen=new HashSet<>();JSONArray evaluated=new JSONArray();
         Path root=dir.resolve("external").resolve(method).resolve(FilesIO.hash(submission.toJSONString()));Files.createDirectories(root);
@@ -20,7 +23,7 @@ public final class ExternalResults {
             if(!run.containsKey("seed") || !calibration.getJSONArray("validationSeeds").toJavaList(Long.class).contains(run.getLong("seed")) || !seen.add(run.getLong("seed")))throw new IllegalArgumentException("External seeds must be unique validation seeds");
             if(run.getJSONArray("chromosomes")==null)throw new IllegalArgumentException("Missing chromosomes");
             JSONObject job=new JSONObject();job.put("input",system.input);job.put("inputHash",hash);job.put("chromosomes",run.getJSONArray("chromosomes"));
-            job.put("taskKey",FilesIO.hash(job.toJSONString()));
+            job.put("config",Collections.singletonMap("chromosomeMode",mode));job.put("taskKey",FilesIO.hash(job.toJSONString()));
             Path request=root.resolve(i+"-request.json"),result=root.resolve(i+"-result.json");FilesIO.write(request,job);
             ProcessBuilder b=new ProcessBuilder(Paths.get(System.getProperty("java.home"),"bin","java").toString(),"-cp",System.getProperty("java.class.path"),Worker.class.getName(),request.toString(),result.toString());
             b.redirectErrorStream(true);b.redirectOutput(root.resolve(i+"-worker.log").toFile());Process p=b.start();
@@ -32,7 +35,7 @@ public final class ExternalResults {
             row.put("reportedTotalTokens",run.get("totalTokens"));row.put("reportedTotalResponseMillis",run.get("totalResponseMillis"));
             row.put("reportedEndToEndMillis",run.get("endToEndMillis"));evaluated.add(row);
         }
-        JSONObject out=new JSONObject();out.put("method",method);out.put("kind",submission.getString("kind"));out.put("inputHash",hash);
+        JSONObject out=new JSONObject();out.put("chromosomeMode",mode);out.put("method",method);out.put("kind",submission.getString("kind"));out.put("inputHash",hash);
         out.put("binding",calibration.get("binding"));out.put("profile",calibration.get("profile"));out.put("rows",evaluated);out.put("costProvenance","externally reported; not measured by this program");
         FilesIO.write(root.resolve("evaluation.json"),out);
     }

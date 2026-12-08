@@ -13,7 +13,7 @@ public class Initpop implements PopulationProducer {
     @Override
     public Population produce(int populationSize, int chromosomeLength, GeneticCodeProducer geneticCodeProducer, FitnessCalculator fitnessCalculator) {
         List<Chromosome> populace = new ArrayList();
-        int UCnum = DiagramParser.numofUC;
+        int UCnum = ChromosomeLayout.current().count();
         int cnt = 0;
         int[] num = new int[UCnum];
         for (int numofMS = 1; numofMS <= UCnum ; numofMS++) {

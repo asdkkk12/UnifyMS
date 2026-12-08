@@ -85,7 +85,7 @@ public final class TuningCli {
         return trial(system,inputHash,dir,c,online,calibration,null);
     }
     private RunResult trial(ExperimentConfig.SystemInput system,String inputHash,Path dir,RunConfig c,OnlineControlOptions online,JSONObject calibration,GuidanceOptions guide)throws Exception {
-        ModelLoader.load(Paths.get(system.input));c.resolvePopulationSize();
+        ModelLoader.load(Paths.get(system.input),c.chromosomeMode);c.resolvePopulationSize();
         boolean monitored=online!=null && online.enabled(),guided=guide!=null&&guide.enabled();
         JSONObject identity=JSON.parseObject(JSON.toJSONString(c));identity.remove("id");
         identity.put("inputHash",inputHash);identity.put("implementationHash",codeHash);identity.put("metrics",SearchRunner.METRICS);identity.put("algorithm",SearchRunner.VERSION);
@@ -143,7 +143,7 @@ public final class TuningCli {
         for(RunConfig candidate:candidates)if(!candidate.id.equals("C0"))for(Long seed:cfg.calibrationSeeds)
             runs.add(trial(system,hash,dir,copy(candidate,seed,budget)));
         Quality.Normalization norm=Quality.fit(runs);JSONObject summary=new JSONObject();summary.put("binding",binding);summary.put("inputHash",hash);
-        summary.put("profile",cfg.profile);summary.put("metricVersion",SearchRunner.METRICS);summary.put("algorithmVersion",SearchRunner.VERSION);
+        summary.putAll(GA.ChromosomeLayout.current().metadata());summary.put("profile",cfg.profile);summary.put("metricVersion",SearchRunner.METRICS);summary.put("algorithmVersion",SearchRunner.VERSION);
         summary.put("stoppingMode","nominal-generations");summary.put("configurationVersion",cfg.configurationVersion);summary.put("evaluationBudget",budget);summary.put("normalization",norm);summary.put("structure",runs.get(0).structure);
         summary.put("populationSizingPolicy",cfg.populationSizing);summary.put("populationSizing",runs.get(0).populationSizing);
         summary.put("objectiveOrder",Arrays.asList("-IFN","CHD","CMQ","Instability","UCM"));summary.put("allObjectivesMaximized",true);
@@ -165,7 +165,7 @@ public final class TuningCli {
     }
     private JSONObject calibration(Path dir)throws Exception {
         JSONObject summary=FilesIO.object(dir.resolve("calibration.json"));
-        if(!binding.equals(summary.getString("binding")) || !summary.getString("inputHash").equals(FilesIO.object(dir.resolve("input.json")).getString("inputHash")))
+        if(!cfg.chromosomeMode.equals(summary.getString("chromosomeMode")==null?GA.ChromosomeLayout.USECASE:summary.getString("chromosomeMode")) || !binding.equals(summary.getString("binding")) || !summary.getString("inputHash").equals(FilesIO.object(dir.resolve("input.json")).getString("inputHash")))
             throw new IllegalArgumentException("Calibration version/input mismatch");return summary;
     }
     private String backend() {String value=flags.getOrDefault("--selector",cfg.selector);if(!Arrays.asList("mock","jev","numeric").contains(value))throw new IllegalArgumentException("Unknown selector");return value;}

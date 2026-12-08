@@ -48,7 +48,7 @@ public final class LegacyAblationProtocol {
     /** Historical Library artifacts were produced before comment filtering was introduced. */
     public static boolean historicalRawComments(){return enabled()&&LIBRARY_VERSION.equals(protocolVersion())&&"raw-comment-reader-v1".equals(policy.getString("historicalParser"));}
     public static String choiceVersion(){return enabled()?policy.getString("choicePromptVersion"):GuidanceClients.CHOICE_PROMPT_VERSION;}
-    public static String generationInstructions(){return enabled()?policy.getString("generationInstructions"):GuidanceEvidence.GENERATION_INSTRUCTIONS;}
+    public static String generationInstructions(){return enabled()?policy.getString("generationInstructions"):GuidanceEvidence.generationInstructions();}
     public static String onlineInstructions(){return enabled()?policy.getString("onlineInstructions"):OnlineJevClient.INSTRUCTIONS;}
     public static JSONArray metricDefinitions(){return JSON.parseArray(policy.getJSONArray("metricDefinitions").toJSONString());}
     public static boolean compactChoice(){return enabled()&&SPRING_VERSION.equals(protocolVersion());}

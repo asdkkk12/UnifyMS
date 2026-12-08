@@ -48,6 +48,21 @@ def usage_total(groups):
     return None if any(v is None for v in values) else sum(values)
 
 
+def effective_initial(cfg, calibration, chosen):
+    """Validate against calibrated parameters after input-aware N resolution."""
+    template = next(c for c in cfg['candidates'] if c['id'] == chosen)
+    initial = calibration['candidates'][chosen]['config']
+    fields = ['generations', 'crossoverProbability', 'crossP']
+    if cfg.get('populationSizing', 'input-aware') == 'legacy-fixed':
+        fields.append('populationSize')
+    elif calibration.get('populationSizingPolicy') != 'input-aware':
+        raise ValueError('Calibration population sizing policy mismatch')
+    for field in fields:
+        if initial[field] != template[field]:
+            raise ValueError('Calibration configuration differs: '+field)
+    return initial
+
+
 def build(study):
     study = Path(study).resolve()
     cfg = read(study/'run-config.json')
@@ -63,8 +78,7 @@ def build(study):
     if selection['status'] != 'success' or selection.get('mock') is not False:
         raise ValueError('Real successful offline JEV choice required')
     chosen = selection['choice']
-    table = {c['id']:c for c in cfg['candidates']}
-    initial = table[chosen]
+    initial = effective_initial(cfg, calibration, chosen)
     report = study/'report'
     if not (report/'analysis.md').exists():
         raise ValueError('Export all ten results before summarizing')

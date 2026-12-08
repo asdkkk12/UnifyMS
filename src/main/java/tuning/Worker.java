@@ -11,7 +11,8 @@ public final class Worker {
             Path input=Paths.get(job.getString("input"));
             String hash=FilesIO.inputHash(input);
             if(!hash.equals(job.getString("inputHash")))throw new IllegalArgumentException("Input changed before trial");
-            List<String>warnings=ModelLoader.load(input);
+            RunConfig requested=job.getObject("config",RunConfig.class);
+            List<String>warnings=ModelLoader.load(input,requested==null?GA.ChromosomeLayout.USECASE:requested.chromosomeMode);
             double inputMillis=(System.nanoTime()-start)/1e6;
             RunResult result;
             if(job.containsKey("chromosomes")) {
